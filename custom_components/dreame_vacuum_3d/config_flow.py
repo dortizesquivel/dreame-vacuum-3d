@@ -32,10 +32,14 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
 )
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import voluptuous as vol
 
 from .const import (
+    BACKEND_VALETUDO,
     CONF_AUTH,
+    CONF_BACKEND,
+    CONF_CAMERA,
     CONF_COEXIST,
     CONF_CONSUMABLE_THRESHOLD,
     CONF_DID,
@@ -48,6 +52,16 @@ from .const import (
 )
 from .device.capabilities import FAMILY
 from .protocol.cloud import CloudAuthError, CloudConnectionError, CloudLoginRequired, XiaomiCloud
+from .valetudo import client_for
+from .valetudo.client import ValetudoAuthError, ValetudoError
+
+STEP_VALETUDO_AUTH = vol.Schema(
+    {
+        vol.Optional(CONF_USERNAME): str,
+        vol.Optional(CONF_PASSWORD): str,
+    }
+)
+STEP_VALETUDO = vol.Schema({vol.Required(CONF_HOST): str}).extend(STEP_VALETUDO_AUTH.schema)
 
 STEP_USER = vol.Schema(
     {
@@ -59,7 +73,7 @@ STEP_USER = vol.Schema(
 
 
 class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Add a Dreame vacuum through the Xiaomi cloud."""
+    """Add a Dreame vacuum through the Xiaomi cloud, or through Valetudo on the robot."""
 
     VERSION = 1
 
@@ -73,6 +87,7 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
         self._verification_dest: str | None = None
         self._devices: dict[str, dict[str, Any]] = {}
         self._unsupported: list[str] = []
+        self._valetudo: dict[str, Any] = {}
 
     @staticmethod
     @callback
@@ -80,6 +95,10 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
         return DreameVacuum3DOptionsFlow()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """How the robot is reached: the Xiaomi cloud, or Valetudo on a rooted robot."""
+        return self.async_show_menu(step_id="user", menu_options=["cloud", "valetudo"])
+
+    async def async_step_cloud(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         placeholders = {"devices": self._unsupported_text()}
 
@@ -97,7 +116,7 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
             placeholders["devices"] = self._unsupported_text()
 
         return self.async_show_form(
-            step_id="user",
+            step_id="cloud",
             data_schema=self.add_suggested_values_to_schema(
                 STEP_USER,
                 {
@@ -177,6 +196,9 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        if entry_data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+            self._valetudo = dict(entry_data)
+            return await self.async_step_valetudo_reauth()
         self._username = entry_data[CONF_USERNAME]
         self._country = entry_data[CONF_COUNTRY]
         self._password = entry_data.get(CONF_PASSWORD)
@@ -202,6 +224,9 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self._get_reconfigure_entry()
+        if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+            self._valetudo = dict(entry.data)
+            return await self.async_step_valetudo()
         if user_input is not None:
             return self.async_update_reload_and_abort(entry, data_updates={CONF_HOST: user_input[CONF_HOST]})
 
@@ -209,6 +234,97 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=vol.Schema({vol.Required(CONF_HOST, default=entry.data.get(CONF_HOST, "")): str}),
         )
+
+    async def async_step_zeroconf(self, discovery_info: ZeroconfServiceInfo) -> ConfigFlowResult:
+        """A Valetudo found on the network (`_valetudo._tcp`); only Dreame robots get this far (manifest)."""
+        system_id = discovery_info.properties.get("id")
+        if not system_id:
+            return self.async_abort(reason="not_dreame")
+        host = (
+            discovery_info.host if discovery_info.port in (None, 80) else f"{discovery_info.host}:{discovery_info.port}"
+        )
+        await self.async_set_unique_id(system_id)
+        self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+        self._valetudo = {CONF_HOST: host}
+        name = discovery_info.properties.get("name") or discovery_info.properties.get("model") or system_id
+        self.context["title_placeholders"] = {"name": name}
+        return await self.async_step_valetudo()
+
+    async def async_step_valetudo(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The robot's address, and Valetudo's user and password if its HTTP authentication is on."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {
+                CONF_BACKEND: BACKEND_VALETUDO,
+                CONF_HOST: user_input[CONF_HOST].strip(),
+                CONF_USERNAME: user_input.get(CONF_USERNAME, "").strip(),
+                CONF_PASSWORD: user_input.get(CONF_PASSWORD, ""),
+            }
+            error, system_id, title = await self._check_valetudo(data)
+            if error is None:
+                await self.async_set_unique_id(system_id)
+                if self.source == config_entries.SOURCE_RECONFIGURE:
+                    self._abort_if_unique_id_mismatch(reason="wrong_robot")
+                    return self.async_update_reload_and_abort(self._get_reconfigure_entry(), data_updates=data)
+                self._abort_if_unique_id_configured(updates=data)
+                return self.async_create_entry(title=title, data=data, options={CONF_CAMERA: False})
+            errors["base"] = error
+            self._valetudo = data
+
+        return self.async_show_form(
+            step_id="valetudo",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_VALETUDO,
+                {
+                    CONF_HOST: self._valetudo.get(CONF_HOST),
+                    CONF_USERNAME: self._valetudo.get(CONF_USERNAME),
+                },
+            ),
+            errors=errors,
+        )
+
+    async def async_step_valetudo_reauth(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {
+                **self._valetudo,
+                CONF_USERNAME: user_input.get(CONF_USERNAME, "").strip(),
+                CONF_PASSWORD: user_input.get(CONF_PASSWORD, ""),
+            }
+            error, system_id, _ = await self._check_valetudo(data)
+            entry = self._get_reauth_entry()
+            if error is None and system_id != entry.unique_id:
+                error = "wrong_robot"
+            if error is None:
+                return self.async_update_reload_and_abort(entry, data_updates=data)
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="valetudo_reauth",
+            data_schema=self.add_suggested_values_to_schema(
+                STEP_VALETUDO_AUTH, {CONF_USERNAME: self._valetudo.get(CONF_USERNAME)}
+            ),
+            errors=errors,
+            description_placeholders={"host": str(self._valetudo.get(CONF_HOST, ""))},
+        )
+
+    async def _check_valetudo(self, data: dict[str, Any]) -> tuple[str | None, str | None, str]:
+        """(error, Valetudo's system id, a title) after asking the robot who it is."""
+        client = client_for(self.hass, data)
+        try:
+            valetudo = await client.get("/valetudo") or {}
+            if not isinstance(valetudo, dict) or not valetudo.get("systemId"):
+                return "not_valetudo", None, ""
+            robot = await client.get("/robot") or {}
+        except ValetudoAuthError:
+            return "invalid_auth", None, ""
+        except ValetudoError:
+            return "valetudo_unreachable", None, ""
+        if not isinstance(robot, dict):
+            return "not_valetudo", None, ""
+        if str(robot.get("manufacturer", "")).lower() != "dreame":
+            return "not_dreame", None, ""
+        return None, str(valetudo["systemId"]), f"{robot.get('manufacturer')} {robot.get('modelName') or ''}".strip()
 
     async def _after_login(self) -> ConfigFlowResult:
         if self.source == config_entries.SOURCE_REAUTH:
@@ -226,7 +342,7 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def _user_with_error(self, error: str) -> ConfigFlowResult:
         return self.async_show_form(
-            step_id="user",
+            step_id="cloud",
             data_schema=self.add_suggested_values_to_schema(
                 STEP_USER,
                 {
@@ -336,13 +452,21 @@ class DreameVacuum3DConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class DreameVacuum3DOptionsFlow(OptionsFlow):
-    """Options: coexist polling, notification categories, consumable threshold."""
+    """Options: coexist polling, notification categories, consumable threshold; with Valetudo, the camera."""
+
+    async def async_step_valetudo(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self.async_step_init(user_input)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
 
         options = self.config_entry.options
+        if self.config_entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+            return self.async_show_form(
+                step_id="valetudo",
+                data_schema=vol.Schema({vol.Required(CONF_CAMERA, default=options.get(CONF_CAMERA, False)): bool}),
+            )
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(

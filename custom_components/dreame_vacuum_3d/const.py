@@ -3,12 +3,18 @@
 DOMAIN = "dreame_vacuum_3d"
 
 CONF_AUTH = "auth"
+CONF_BACKEND = "backend"
+CONF_CAMERA = "camera"
 CONF_COEXIST = "coexist"
 CONF_CONSUMABLE_THRESHOLD = "consumable_threshold"
 CONF_DID = "did"
 CONF_NOTIFY = "notify"
 
 DEFAULT_COEXIST = True
+
+# How an entry reaches its robot: the Xiaomi cloud + miIO (entries without CONF_BACKEND), or Valetudo on the robot.
+BACKEND_CLOUD = "cloud"
+BACKEND_VALETUDO = "valetudo"
 DEFAULT_CONSUMABLE_THRESHOLD = 15
 
 # Xiaomi cloud regions offered in the config flow.

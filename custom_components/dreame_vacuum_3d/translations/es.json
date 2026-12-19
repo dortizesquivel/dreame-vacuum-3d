@@ -1,7 +1,16 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
+        "title": "¿Cómo se llega al robot?",
+        "description": "Por la nube de Xiaomi, o por Valetudo si el robot está rooteado y lo usa.",
+        "menu_options": {
+          "cloud": "Nube de Xiaomi",
+          "valetudo": "Valetudo (robot rooteado)"
+        }
+      },
+      "cloud": {
         "title": "Cuenta Xiaomi",
         "description": "Inicia sesión con las credenciales de Xiaomi Home de tu aspiradora Dreame.{devices}",
         "data": {
@@ -44,6 +53,26 @@
         "data": {
           "host": "Dirección IP"
         }
+      },
+      "valetudo": {
+        "title": "Valetudo",
+        "description": "La dirección del robot, la misma con la que abres Valetudo en el navegador. Rellena usuario y contraseña solo si la autenticación HTTP de Valetudo está activada.",
+        "data": {
+          "host": "Dirección",
+          "username": "Usuario",
+          "password": "Contraseña"
+        },
+        "data_description": {
+          "host": "Una IP o un nombre, con puerto si hace falta, como 192.168.1.34 o robot.local:8080."
+        }
+      },
+      "valetudo_reauth": {
+        "title": "Acceso a Valetudo",
+        "description": "Valetudo en {host} ha rechazado el usuario y la contraseña.",
+        "data": {
+          "username": "Usuario",
+          "password": "Contraseña"
+        }
       }
     },
     "error": {
@@ -54,13 +83,19 @@
       "2fa_failed": "La verificación ha fallado",
       "2fa_send_failed": "No se pudo enviar el código de verificación",
       "2fa_cooldown_active": "Demasiadas solicitudes; espera unos minutos e inténtalo de nuevo",
-      "2fa_limit_reached": "Se ha alcanzado el límite diario de códigos; inténtalo mañana"
+      "2fa_limit_reached": "Se ha alcanzado el límite diario de códigos; inténtalo mañana",
+      "valetudo_unreachable": "No se pudo contactar con Valetudo en esa dirección",
+      "not_valetudo": "Esa dirección no responde como Valetudo",
+      "not_dreame": "Ese Valetudo funciona en un robot que no es Dreame",
+      "wrong_robot": "Ese Valetudo es otro robot"
     },
     "abort": {
       "already_configured": "Esta aspiradora ya está configurada",
       "reauth_successful": "Reautenticación correcta",
       "reconfigure_successful": "Reconfiguración correcta",
-      "cannot_connect": "No se pudo contactar con la nube de Xiaomi"
+      "cannot_connect": "No se pudo contactar con la nube de Xiaomi",
+      "not_dreame": "Ese Valetudo funciona en un robot que no es Dreame",
+      "wrong_robot": "Ese Valetudo es otro robot"
     }
   },
   "options": {
@@ -72,6 +107,13 @@
           "coexist": "Coexistir con otra integración Dreame",
           "notify": "Categorías de notificación",
           "consumable_threshold": "Umbral de aviso de consumibles"
+        }
+      },
+      "valetudo": {
+        "title": "Opciones de Dreame Vacuum 3D",
+        "description": "La cámara en directo deja que la tarjeta 3D muestre lo que ve la cámara del robot. También hace falta activar la emisión de la cámara en Valetudo (Ajustes del robot → Varios → Cámara).",
+        "data": {
+          "camera": "Cámara en directo en la tarjeta"
         }
       }
     }
@@ -884,6 +926,9 @@
     },
     "no_obstacle": {
       "message": "No hay ningún obstáculo en {x}, {y}"
+    },
+    "valetudo_unsupported": {
+      "message": "Valetudo en este robot no ofrece {what}"
     }
   },
   "services": {

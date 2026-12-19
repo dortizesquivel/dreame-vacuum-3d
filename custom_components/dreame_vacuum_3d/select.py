@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import BACKEND_VALETUDO, CONF_BACKEND
 from .coordinator import DreameDataUpdateCoordinator
 from .device.enums import (
     CarpetCleaning,
@@ -27,6 +28,7 @@ from .entity import DreameEntity, command
 from .live_map import LiveMap
 from .maps import SavedMaps
 from .rooms import DreameRoomEntity, track_rooms
+from .valetudo import entities as valetudo_entities
 
 
 def _options(enum_cls: type[IntEnum]) -> list[str]:
@@ -126,6 +128,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up selects for available properties."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        await valetudo_entities.async_setup_platform(hass, entry, async_add_entities, "select")
+        return
     coordinator: DreameDataUpdateCoordinator = entry.runtime_data.coordinator
     available = coordinator.device.available
     async_add_entities(

@@ -17,11 +17,12 @@ from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 import voluptuous as vol
 
-from .const import DOMAIN
+from .const import BACKEND_VALETUDO, CONF_BACKEND, DOMAIN
 from .coordinator import ACTIVE_STATUSES, DreameDataUpdateCoordinator
 from .device.enums import DreameVacuumState, Status, SuctionLevel, TaskStatus, parse_enum
 from .entity import DreameEntity, command
 from .text import MAX_NAME
+from .valetudo import entities as valetudo_entities
 
 # Portions of service schemas derived from Tasshack/dreame-vacuum (MIT), see NOTICE.
 _NOT_EMPTY = vol.Length(min=1)  # an empty list would reach the robot as a task with nothing in it
@@ -142,6 +143,9 @@ async def async_setup_entry(
     coordinator: DreameDataUpdateCoordinator = entry.runtime_data.coordinator
     platform = entity_platform.async_get_current_platform()
     _register_entity_services(platform)
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        await valetudo_entities.async_setup_platform(hass, entry, async_add_entities, "vacuum")
+        return
     if "state" not in coordinator.device.available:
         return
     async_add_entities([DreameVacuumEntity(coordinator, VACUUM_DESCRIPTION)])

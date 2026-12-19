@@ -1,0 +1,85 @@
+"""A Dreame robot reached through Valetudo on the robot itself, instead of the Xiaomi cloud (docs/VALETUDO.md)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from ..const import DOMAIN
+from ..live_map import MAP_LISTENERS
+from .client import ValetudoAuthError, ValetudoClient, ValetudoError
+from .coordinator import ValetudoCoordinator
+from .history import ValetudoHistory
+from .live_map import ValetudoLiveMap
+
+PLATFORMS: list[str] = ["vacuum", "sensor", "binary_sensor", "select", "button"]
+PRESETS = {
+    "fan_speed": "FanSpeedControlCapability",
+    "water_grade": "WaterUsageControlCapability",
+    "operation_mode": "OperationModeControlCapability",
+}
+
+
+@dataclass
+class ValetudoRuntimeData:
+    """What a Valetudo entry keeps while it is loaded (the WebSocket reads `map` and `history`)."""
+
+    client: ValetudoClient
+    coordinator: ValetudoCoordinator
+    map: ValetudoLiveMap
+    history: ValetudoHistory
+
+
+def client_for(hass: HomeAssistant, data: dict[str, Any]) -> ValetudoClient:
+    return ValetudoClient(
+        async_get_clientsession(hass), data[CONF_HOST], data.get(CONF_USERNAME) or None, data.get(CONF_PASSWORD)
+    )
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    client = client_for(hass, dict(entry.data))
+    try:
+        robot = await client.get("/robot") or {}
+        capabilities = set(await client.get("/robot/capabilities") or [])
+        presets: dict[str, list[str]] = {}
+        for preset, capability in PRESETS.items():
+            if capability in capabilities:
+                presets[preset] = list(await client.get(f"/robot/capabilities/{capability}/presets") or [])
+        version = (await client.get("/valetudo/version") or {}).get("release")
+    except ValetudoAuthError as err:
+        raise ConfigEntryAuthFailed(str(err)) from err
+    except ValetudoError as err:
+        raise ConfigEntryNotReady(str(err)) from err
+
+    coordinator = ValetudoCoordinator(hass, entry, client, capabilities, presets)
+    await coordinator.async_config_entry_first_refresh()
+
+    listeners = hass.data[MAP_LISTENERS].setdefault(entry.entry_id, [])
+    live_map = ValetudoLiveMap(hass, client, listeners, lambda: coordinator.data.presets.get("operation_mode"))
+    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, ValetudoHistory())
+
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers={(DOMAIN, str(entry.unique_id))},
+        manufacturer=robot.get("manufacturer") or "Dreame",
+        model=robot.get("modelName"),
+        name=entry.title,
+        sw_version=f"Valetudo {version}" if version else None,
+        configuration_url=client.base,
+    )
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(live_map.start())
+    entry.async_create_background_task(hass, coordinator.run_events(), "dreame_vacuum_3d valetudo state")
+    entry.async_on_unload(coordinator.stop)
+    return True
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

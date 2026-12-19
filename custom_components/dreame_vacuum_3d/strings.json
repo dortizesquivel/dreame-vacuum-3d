@@ -1,7 +1,16 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
+        "title": "How do you reach the robot?",
+        "description": "Through the Xiaomi cloud, or through Valetudo if the robot is rooted and runs it.",
+        "menu_options": {
+          "cloud": "Xiaomi cloud",
+          "valetudo": "Valetudo (rooted robot)"
+        }
+      },
+      "cloud": {
         "title": "Xiaomi account",
         "description": "Sign in with the Xiaomi Home credentials for your Dreame vacuum.{devices}",
         "data": {
@@ -44,6 +53,26 @@
         "data": {
           "host": "IP address"
         }
+      },
+      "valetudo": {
+        "title": "Valetudo",
+        "description": "The robot's address, as you open Valetudo in a browser. Fill in the user and password only if Valetudo's HTTP authentication is on.",
+        "data": {
+          "host": "Address",
+          "username": "User",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "An IP address or a name, optionally with a port, such as 192.168.1.34 or robot.local:8080."
+        }
+      },
+      "valetudo_reauth": {
+        "title": "Valetudo sign-in",
+        "description": "Valetudo at {host} refused the user and password.",
+        "data": {
+          "username": "User",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -54,13 +83,19 @@
       "2fa_failed": "Verification failed",
       "2fa_send_failed": "Could not send the verification code",
       "2fa_cooldown_active": "Too many requests; wait a few minutes and try again",
-      "2fa_limit_reached": "Daily verification-code limit reached; try again tomorrow"
+      "2fa_limit_reached": "Daily verification-code limit reached; try again tomorrow",
+      "valetudo_unreachable": "Could not reach Valetudo at that address",
+      "not_valetudo": "That address doesn't answer like Valetudo",
+      "not_dreame": "Valetudo there runs on a robot that isn't a Dreame",
+      "wrong_robot": "That Valetudo is a different robot"
     },
     "abort": {
       "already_configured": "This vacuum is already configured",
       "reauth_successful": "Reauthentication successful",
       "reconfigure_successful": "Reconfigure successful",
-      "cannot_connect": "Could not reach the Xiaomi cloud"
+      "cannot_connect": "Could not reach the Xiaomi cloud",
+      "not_dreame": "That Valetudo runs on a robot that isn't a Dreame",
+      "wrong_robot": "That Valetudo is a different robot"
     }
   },
   "options": {
@@ -72,6 +107,13 @@
           "coexist": "Coexist with another Dreame integration",
           "notify": "Notification categories",
           "consumable_threshold": "Consumable warning threshold"
+        }
+      },
+      "valetudo": {
+        "title": "Dreame Vacuum 3D options",
+        "description": "The live camera lets the 3D card show what the robot's camera sees. It also needs camera streaming turned on in Valetudo (Robot settings → Misc → Camera).",
+        "data": {
+          "camera": "Live camera in the card"
         }
       }
     }
@@ -884,6 +926,9 @@
     },
     "no_obstacle": {
       "message": "There's no obstacle at {x}, {y}"
+    },
+    "valetudo_unsupported": {
+      "message": "Valetudo on this robot doesn't offer {what}"
     }
   },
   "services": {

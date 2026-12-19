@@ -30,7 +30,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_AUTH, CONF_DID, DOMAIN
+from . import valetudo
+from .const import BACKEND_VALETUDO, CONF_AUTH, CONF_BACKEND, CONF_DID, DOMAIN
 from .coordinator import DreameDataUpdateCoordinator
 from .device.capabilities import load
 from .device.device import DreameDevice
@@ -48,6 +49,7 @@ from .protocol.cloud import (
 from .protocol.miio import MiioClient
 from .protocol.miio_codec import MiioError
 from .protocol.miot import Send
+from .valetudo.stream import setup_view as setup_camera_view
 from .websocket import async_register_websocket
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -97,6 +99,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[MAP_VIEWERS] = {}
     hass.data[REFUSED] = set()
     async_register_websocket(hass)
+    setup_camera_view(hass)
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD), cache_headers=False)])
     # The content hash in the URL makes browsers fetch the card again after an update.
     digest = await hass.async_add_executor_job(_file_hash, CARD)
@@ -113,6 +116,8 @@ def _file_hash(path: Path) -> str:
 
 async def async_setup_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> bool:
     """Set up a vacuum from a config entry."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        return await valetudo.async_setup_entry(hass, entry)
     hass.data[REFUSED].discard(entry.entry_id)
     session = async_create_clientsession(hass, cookie_jar=CookieJar(quote_cookie=False))
     cloud = XiaomiCloud(
@@ -215,6 +220,8 @@ def _history_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, A
 
 async def async_unload_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> bool:
     """Unload a config entry and close the local UDP client."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        return await valetudo.async_unload_entry(hass, entry)
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         await entry.runtime_data.miio.close()
     return unload_ok

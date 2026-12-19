@@ -11,11 +11,13 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import BACKEND_VALETUDO, CONF_BACKEND
 from .coordinator import DreameDataUpdateCoordinator
 from .device.device import DreameDevice
 from .entity import DreameEntity, command
 from .live_map import LiveMap
 from .rooms import DreameRoomEntity, track_rooms
+from .valetudo import entities as valetudo_entities
 
 # reset_<name> action ↔ property that must be available for the button to appear.
 _RESET_REQUIRES: dict[str, str] = {
@@ -121,6 +123,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up buttons the device can actually run."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        await valetudo_entities.async_setup_platform(hass, entry, async_add_entities, "button")
+        return
     coordinator: DreameDataUpdateCoordinator = entry.runtime_data.coordinator
     device = coordinator.device
     async_add_entities(
