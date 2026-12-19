@@ -1,0 +1,116 @@
+# Valetudo backend
+
+A second way to connect a Dreame robot: through [Valetudo](https://valetudo.cloud) on the robot itself, instead of the Xiaomi cloud and miIO. The 3D card keeps working unchanged against it, and gains the robot's live camera.
+
+Why: a rooted robot running Valetudo no longer talks to Xiaomi's cloud, so the cloud backend can't log in, can't get maps and can't reach the robot. Valetudo already serves everything the card needs, locally and without polling a cloud: the map (pushed by Server-Sent Events), the state, the commands and, on robots with a camera, a live video stream.
+
+This replaces the roadmap's "Not planned: other backends such as Valetudo". It stays Dreame-only: the card's room types, modes and badges are Dreame's.
+
+## What the user does
+
+1. **Settings → Devices & services → Add integration → Dreame Vacuum 3D → Valetudo.**
+2. The robot's address (`192.168.1.34` or `aspiradora.example`), and Valetudo's user and password if its HTTP authentication is on.
+3. The integration checks it's Valetudo on a Dreame (`GET /api/v2/robot` → `manufacturer`), and uses Valetudo's `systemId` as the entry's unique id.
+
+The card is configured the same way (`entity: vacuum.<name>`). It now also takes `camera: true` (see below).
+
+## Architecture
+
+```
+ Valetudo on the robot (HTTP, basic auth)
+   │  GET  /api/v2/robot, /robot/capabilities, /valetudo
+   │  SSE  /robot/state/map/sse            (MapUpdated: the whole map, every ~2 s while cleaning)
+   │  SSE  /robot/state/attributes/sse     (StateAttributesUpdated)
+   │  PUT  /robot/capabilities/<Capability> (commands)
+   │  GET  /robot/capabilities/DuststreamingCapability/stream (MPEG-TS, MPEG-1 video)
+   ▼
+ valetudo/client.py   ValetudoClient (aiohttp, BasicAuth, SSE reader with reconnect)
+   ├─► valetudo/coordinator.py  ValetudoCoordinator: state attributes (SSE, poll fallback)
+   │        └─► platforms (vacuum, sensor, select, binary_sensor, button) under the same translation keys the card looks for
+   ├─► valetudo/live_map.py     ValetudoLiveMap: map SSE ─► valetudo/convert.py ─► the card's map messages
+   │        └─► the existing websocket `dreame_vacuum_3d/map/subscribe` (same listeners, same message format)
+   ├─► valetudo/history.py      ValetudoHistory: empty for now (Valetudo keeps no history; recording it is planned)
+   │        └─► the existing `/history` and `/history/path` websocket commands
+   └─► valetudo/stream.py       an authenticated Home Assistant view that relays the camera stream to the card
+```
+
+`__init__.py` branches on `entry.data["backend"]` (`"cloud"` when missing, so existing entries don't change). Each platform module asks `valetudo.platforms` for the Valetudo entities when the entry is a Valetudo one. The WebSocket commands don't change: they only need `runtime_data.map.message` and `runtime_data.history`.
+
+## Map: Valetudo → the card's message
+
+Valetudo's map is in cm with the origin top-left and **y down**; the card's is the robot's frame in mm with **y up** (see `device/map.py`). Valetudo's Dreame parser converts with `x_v = round((x_mm + 32768) / 10)` and `y_v = 6554 − round((y_mm + 32768) / 10)`, so:
+
+| Card | From Valetudo |
+|---|---|
+| point (mm) | `x = x_v·10 − 32768`, `y = 32772 − y_v·10` |
+| layer pixel (px, py) | cell size `pixelSize·10` mm; `x = px·size − 32768`, `y = 32772 − py·size` |
+| angle (° CCW from +x) | `(90 − a_v) mod 360` |
+| `grid` | the bounding box of all layer pixels, in cells; `top` is the smallest y |
+| `cells["<segmentId>"]` | each `segment` layer's runs (a Valetudo run is a horizontal run, so it stays one after flipping y) |
+| `cells["255"]` | the `wall` layer |
+| `cells["254"]` | the `floor` layer (floor not in a room) |
+| `rooms` | `name` from the segment, `type` 0, `x`/`y` the room cell nearest its centroid |
+| `robot`, `dock` | `robot_position`, `charger_location` |
+| `path` | every `path` entity, one stroke each; `mode` from the operation mode preset (`vacuum`, `mop`, `vacuum_and_mop` → `both`) |
+| `active` | segments with `metaData.active` |
+| `zones` | `active_zone` polygons as bounding boxes |
+| `obstacles` | `obstacle` entities: `type` from the label, `confidence` from its "(NN%)", `source` "camera", `code` the obstacle's index so the card can tap it (see "Obstacle photos") |
+| `room` | the room under the robot |
+| `map_id` | `metaData.vendorMapId` (1 if missing) |
+| `furniture`, `new_cells` | `[]` (Valetudo has neither) |
+
+The first message after subscribing is the whole map; then the rooms part only when the rooms change, the pose part with every map update, and the path as `path_tail` when the new path extends the old one (else a whole `path`).
+
+## Entities
+
+Only what the card reads and what isn't already in Valetudo's own MQTT entities, under the translation keys the card looks for (`card/src/dreame-vacuum-3d-card.js` `_related`):
+
+| Entity | Translation key | From |
+|---|---|---|
+| vacuum | — | `StatusStateAttribute` + battery; start, pause, stop, return, locate; `vacuum_clean_segment`, `vacuum_clean_zone`, `vacuum_clean_spot` (a small zone around the point), `vacuum_goto` (`GoToLocationCapability`, when the robot has it) |
+| sensor | `state` | Dreame state names: `sweeping`, `mopping`, `sweeping_and_mopping`, `charging`, `charging_completed`, `paused`, `returning`, `idle`, `error`, `auto_emptying`, `washing`, `drying` |
+| sensor | `error` | `no_error` or Valetudo's error message |
+| select | `cleaning_mode` | operation mode: `vacuum` ↔ `sweeping`, `mop` ↔ `mopping`, `vacuum_and_mop` ↔ `sweeping_and_mopping` |
+| select | `suction_level` | fan speed: `low` ↔ `quiet`, `medium` ↔ `standard`, `high` ↔ `strong`, `max` ↔ `turbo` |
+| select | `water_volume` | water grade: `low`, `medium`, `high` |
+| binary_sensor | `mop_attached` | `AttachmentStateAttribute` mop |
+| button | `empty` | `AutoEmptyDockManualTriggerCapability` |
+| button | `wash_mop`, `dry_mop`, `stop_drying` | `MopDock*ManualTriggerCapability`, if present |
+
+Users who keep Valetudo's MQTT autodiscovery get both sets; the card only reads this integration's.
+
+## Live camera
+
+Valetudo's `DuststreamingCapability/stream` is an endless MPEG-TS response with MPEG-1 video (640×480, 30 fps, about 1 Mbit/s). Home Assistant's `stream` component only remuxes H.264/HEVC, and the card can't fetch the robot directly (another origin, basic auth). So:
+
+- **`valetudo/stream.py`**: an authenticated view, `GET /api/dreame_vacuum_3d/camera/<vacuum entity id>`, that opens the robot's stream with the entry's credentials and relays the bytes. The card opens it with a signed path (`auth/sign_path`, valid for 30 s to start the request). Each viewer gets its own connection to the robot, closed when the viewer leaves; Valetudo takes up to 4 at once, and stops the camera process 3 minutes after the last one.
+- **The card** decodes it with [jsmpeg](https://github.com/phoboslab/jsmpeg) (MIT, the same fork Valetudo's own UI uses) into a canvas, in a panel over a corner of the 3D view that can be enlarged to the whole map, or closed. It only streams while the panel is open and the card is visible (an `IntersectionObserver` and `document.visibilityState`), and shows a red "live" dot while it does.
+- **`camera: true`** in the card config shows the camera button; it also needs the entry's `camera` option on (off by default) and Valetudo's camera streaming enabled. When either is off, the panel says which.
+- When the stream ends or fails, the card signs a new path and tries again after 3 s, doubling up to 30 s; it doesn't retry when the option is off.
+- **Never** call Valetudo's `PUT /valetudo/config/duststreaming {"enabled": false}` or its killswitch: both delete the camera binary on the robot.
+
+## Improvements this makes possible
+
+Planned in order; each is its own pull request.
+
+1. **The backend and the live camera** (this document): the card works on a Valetudo robot, with the camera next to it.
+2. **Local cleaning history.** Valetudo keeps none: record each cleaning (start, duration, area, rooms, the path) in Home Assistant's storage when the robot goes from cleaning to docked, so the card's history, replays and coverage work as with the cloud.
+3. **Obstacle photos.** With the cloud they would mean uploading floor-level photos to Xiaomi (so not planned); with Valetudo they stay on the robot. Tapping an obstacle in the card shows its photo (`ObstacleImagesCapability/img/<id>`, through the same kind of relay as the camera).
+4. **The camera's field of view in 3D**: while the live panel is open, a faint cone from the robot's front shows where the camera looks.
+5. **No-go zones, no-mop zones and virtual walls** drawn on the 3D floor (Valetudo sends them with the map).
+6. **Room edits through the existing services** (`rename_segment`, merge, split) mapped to `MapSegmentRenameCapability` and `MapSegmentEditCapability`.
+7. **Dock state badges** for the station (emptying, washing, drying) from `DockStatusStateAttribute`.
+
+## Not planned
+
+- Turning Valetudo's camera on or off from Home Assistant (turning it off deletes the binary).
+- Recording the camera.
+- Non-Dreame robots under Valetudo.
+
+## Tests
+
+- `tests/valetudo/test_convert.py`: a small made-up Valetudo map (two rooms, walls, a path, an obstacle, a zone) and its expected card message, the coordinate and angle conversions, rooms only resent on change, `path_tail`.
+- `tests/integration/test_valetudo.py`: the config flow (menu, zeroconf, validation, unique id, wrong password, not Valetudo, not Dreame, reauth, reconfigure, options), setup with a fake Valetudo (`tests/valetudo/fake.py` on Home Assistant's aiohttp mocker), the entities and their states, the commands each service sends, the WebSocket map message, the SSE streams and their reconnects, diagnostics, the camera relay (login and read access required, bytes relayed, errors), and the client (SSE parsing, basic auth, errors).
+- The card: `test/camera.test.js` for the panel's lifecycle (open, on screen, page visible, retries, signing); the Playwright demo opens the panel (the demo has no camera, so it shows why).
+
+No real map goes into the tests: they use made-up houses, like `card/demo/houses/`.

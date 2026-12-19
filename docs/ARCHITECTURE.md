@@ -1,6 +1,6 @@
 # Architecture
 
-Dreame Vacuum 3D is a Home Assistant custom integration: Xiaomi cloud login, local miIO control, a per-model capability table, entities, Tasshack-compatible services, events and diagnostics, and a 3D card it serves itself. The card draws the robot on the user's own 3D model of the house; the robot's map is only the reference for where the robot, the dock and the rooms are.
+Dreame Vacuum 3D is a Home Assistant custom integration with two backends, the Xiaomi cloud with local miIO and, for rooted robots, [Valetudo](VALETUDO.md). The cloud backend has Xiaomi cloud login, local miIO control, a per-model capability table, entities, Tasshack-compatible services, events and diagnostics, and a 3D card it serves itself. The card draws the robot on the user's own 3D model of the house; the robot's map is only the reference for where the robot, the dock and the rooms are.
 
 ```
  Xiaomi Home cloud ──► XiaomiCloud (login, captcha, 2FA, device list, map URLs)
@@ -41,7 +41,9 @@ Dreame Vacuum 3D is a Home Assistant custom integration: Xiaomi cloud login, loc
 | `websocket.py` | `dreame_vacuum_3d/map/subscribe`, `/history` and `/history/path` (entity read permission): the latest message at once, then each update. Subscriptions are kept per config entry, so they survive a reload, and counted: the live map reads faster while a card shows it. |
 | `card/` → `frontend/dreame-vacuum-3d-card.js` | The card's source (three.js, esbuild). `effects.js` draws the floor effects along the path's strokes (vacuum, mop or both): dust cleared, a glint, the wet floor drying; `trail.js` dates each piece of the path so it dries in order. The built bundle is committed; CI rebuilds it and fails if it differs. `__init__.py` serves it and adds it to the frontend with a content hash in the URL. |
 | `card/demo/` | The demo: `sim.js` is a simulated robot that sends the integration's map messages; `houses/` holds made-up houses (`make-houses.mjs`). `site/` is the landing page; the Site workflow publishes both to GitHub Pages. |
-| `diagnostics.py` | Redacted entry + raw MIoT properties for adding models. |
+| `diagnostics.py` | Redacted entry + raw MIoT properties for adding models; for Valetudo, its capabilities and state and the map's size. |
+| `valetudo/` | The Valetudo backend ([VALETUDO.md](VALETUDO.md)): `client.py` (HTTP with basic auth, Server-Sent Events), `convert.py` (Valetudo's map → the card's message), `live_map.py` (the map stream → the WebSocket listeners), `coordinator.py` (the state stream, a 60 s poll as safety net), `entities.py` (the entities the card reads, under the cloud backend's translation keys and values), `stream.py` (the authenticated camera relay). `__init__.py` and each platform hand a Valetudo entry over to it. |
+| `card/src/camera.js` | The card's live camera: a signed path to the relay, decoded by jsmpeg into a canvas, only while open and on screen. |
 | `strings.json`, `translations/en.json`, `es.json` | Config flow and entity texts; same keys (see `scripts/check_translations.py`). |
 
 ## Data flow
@@ -55,7 +57,7 @@ Dreame Vacuum 3D is a Home Assistant custom integration: Xiaomi cloud login, loc
 
 ## Trust boundaries
 
-Xiaomi credentials, the miIO token, cloud cookies and map downloads cross into the integration. What is stored, redacted and sent is in [ASSURANCE.md](ASSURANCE.md).
+Xiaomi credentials, the miIO token, cloud cookies and map downloads cross into the integration; with Valetudo, its user and password, its map and state, and the camera stream (relayed only to users who may read the vacuum). What is stored, redacted and sent is in [ASSURANCE.md](ASSURANCE.md).
 
 ## Tests
 
