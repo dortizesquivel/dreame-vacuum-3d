@@ -1,3 +1,4 @@
+import { LiveCamera } from './camera.js';
 import { appendPath, normalizeModel, roomAt, routineRooms } from './model.js';
 import { VacuumScene } from './scene.js';
 import { readTheme } from './theme.js';
@@ -23,6 +24,7 @@ const ICONS = {   // Material Design Icons
   point: 'M12,8A4,4 0 0,1 16,12A4,4 0 0,1 12,16A4,4 0 0,1 8,12A4,4 0 0,1 12,8M3.05,13H1V11H3.05C3.5,6.83 6.83,3.5 11,3.05V1H13V3.05C17.17,3.5 20.5,6.83 20.95,11H23V13H20.95C20.5,17.17 17.17,20.5 13,20.95V23H11V20.95C6.83,20.5 3.5,17.17 3.05,13M12,5A7,7 0 0,0 5,12A7,7 0 0,0 12,19A7,7 0 0,0 19,12A7,7 0 0,0 12,5Z',
   settings: 'M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z',
   station: 'M8,2H16A2,2 0 0,1 18,4V11.5H6V4A2,2 0 0,1 8,2M10,5V7H14V5H10M12,13A4.5,4.5 0 0,1 16.5,17.5A4.5,4.5 0 0,1 12,22A4.5,4.5 0 0,1 7.5,17.5A4.5,4.5 0 0,1 12,13Z',   // the dock's tower, the robot at its foot
+  camera: 'M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z',
   plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
   minus: 'M19,13H5V11H19V13Z',
   download: 'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
@@ -73,6 +75,11 @@ const STRINGS = {
     spotPicked: 'A spot in {room}', spotFloor: 'A spot on the floor', spot: 'Clean around it', goHere: 'Go here',
     theSpot: 'around the spot', going: 'On its way to the spot',
     ignore: 'Ignore it', avoid: 'Avoid it again', ignored: '{thing}: the robot goes over it', avoided: '{thing}: the robot avoids it',
+    camera: "The robot's camera, live", cameraLive: 'Live', cameraExpand: 'Enlarge', cameraShrink: 'Make smaller',
+    cameraConnecting: 'Connecting to the camera…', cameraLost: 'The camera stopped; trying again…',
+    cameraOff: "Turn on the live camera in the integration's options.",
+    cameraNoStream: "The robot's camera isn't streaming: turn it on in Valetudo (Robot settings → Misc → Camera).",
+    cameraNotValetudo: 'Only a robot on Valetudo has a live camera.',
   },
   es: {
     noEntity: 'Pon en "entity" una aspiradora de Dreame Vacuum 3D.',
@@ -98,6 +105,11 @@ const STRINGS = {
     spotPicked: 'Un punto en {room}', spotFloor: 'Un punto del suelo', spot: 'Limpiar alrededor', goHere: 'Ir aquí',
     theSpot: 'alrededor del punto', going: 'De camino al punto',
     ignore: 'Ignorarlo', avoid: 'Volver a evitarlo', ignored: '{thing}: el robot pasa por encima', avoided: '{thing}: el robot lo evita',
+    camera: 'La cámara del robot, en directo', cameraLive: 'En directo', cameraExpand: 'Agrandar', cameraShrink: 'Reducir',
+    cameraConnecting: 'Conectando con la cámara…', cameraLost: 'La cámara se ha cortado; reintentando…',
+    cameraOff: 'Activa la cámara en directo en las opciones de la integración.',
+    cameraNoStream: 'La cámara del robot no está emitiendo: actívala en Valetudo (Ajustes del robot → Varios → Cámara).',
+    cameraNotValetudo: 'Solo un robot con Valetudo tiene cámara en directo.',
   },
 };
 
@@ -192,6 +204,24 @@ const STYLE = `
   .seg button[aria-pressed="true"]::after { display: none; }   /* its drawer says it now */
   .tools button:focus-visible::after, .zoom button:focus-visible::after { opacity: 1; visibility: visible; }
   @media (hover: hover) { .tools button:hover::after, .zoom button:hover::after { opacity: 1; visibility: visible; } }
+
+  /* The robot's camera: a window in the corner the other buttons leave free, or the whole map when enlarged. */
+  .cam { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: min(44%, 340px); aspect-ratio: 4 / 3; overflow: hidden;
+    border-radius: 12px; border: 1px solid var(--divider-color); background: #000; box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
+    transition: width .2s var(--dv-ease); }
+  .cam[data-expanded="true"] { inset: 10px; width: auto; aspect-ratio: auto; }
+  .viewport .cam canvas { width: 100%; height: 100%; object-fit: contain; }
+  .cam-msg { position: absolute; inset: 0; display: grid; place-content: center; padding: 12px; text-align: center; font-size: 12px;
+    line-height: 1.4; color: #fff; background: rgba(0, 0, 0, .55); }
+  .cam-bar { position: absolute; top: 6px; left: 6px; right: 6px; display: flex; align-items: center; gap: 4px; }
+  .cam-live { margin-right: auto; display: flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    font-weight: 600; color: #fff; background: rgba(0, 0, 0, .5); }
+  .cam-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #9e9e9e; }
+  .cam[data-state="live"] .cam-live::before { background: #e53935; animation: dv-blink 1.6s ease-in-out infinite; }
+  @keyframes dv-blink { 50% { opacity: .35; } }
+  .cam-bar button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; font-size: 14px;
+    line-height: 1; cursor: pointer; color: #fff; background: rgba(0, 0, 0, .5); }
+  .cam-bar button:hover { background: rgba(0, 0, 0, .75); }
 
   /* The drawer: opens under the map, so the map and its buttons stay in view. Its head says what it is and closes it;
      an offer to clean has its buttons at the foot, the one that starts it filled. */
@@ -311,7 +341,8 @@ const STYLE = `
   .routines button:disabled::before { border-left-color: currentColor; }
 
   @media (prefers-reduced-motion: reduce) {
-    .panel, .chip::before, .status::before { animation: none !important; }
+    .panel, .chip::before, .status::before, .cam-live::before { animation: none !important; }
+    .cam { transition: none !important; }
     .opts .row::before, .panel .tune::after, button, .seg button::after { transition: none !important; }
     button:active { transform: none !important; }
   }
@@ -353,6 +384,7 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     const effects = typeof fx === 'boolean' ? { dust: fx, wet: fx } : { dust: fx.dust !== false, wet: fx.wet !== false };
     if (config.controls != null && typeof config.controls !== 'boolean') throw new Error('"controls" must be true or false');
+    if (config.camera != null && typeof config.camera !== 'boolean') throw new Error('"camera" must be true or false');
     const routines = config.routines ?? [];
     if (!Array.isArray(routines) || !routines.every((r) => Array.isArray(r?.rooms) && r.rooms.length
       && r.rooms.every((x) => typeof x === 'number' || (typeof x === 'string' && x.trim())))) {
@@ -369,6 +401,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._stuck = false;
       this._repeats = 1;
       this._scene?.setCoverage(null);
+      this._camera?.restart();
     }
     if (this._root) this._applyConfig();
   }
@@ -394,11 +427,13 @@ class DreameVacuum3DCard extends HTMLElement {
 
   connectedCallback() {
     this._mountScene();
+    if (this._noWebgl) this._camera?.setOnScreen(true);   // else the scene's IntersectionObserver says so
     if (this._hass) this._subscribe();
   }
 
   disconnectedCallback() {
     this._unmountScene();
+    this._camera?.setOnScreen(false);
     this._unsubscribe();
   }
 
@@ -437,6 +472,7 @@ class DreameVacuum3DCard extends HTMLElement {
             <button type="button" data-history aria-pressed="false">${svg('history')}</button>
             <button type="button" data-station aria-pressed="false" hidden>${svg('station')}</button>
             <button type="button" data-settings aria-pressed="false" hidden>${svg('settings')}</button>
+            <button type="button" data-camera aria-pressed="false" hidden>${svg('camera')}</button>
           </div>
           <div class="status"></div>
         </div>
@@ -460,7 +496,12 @@ class DreameVacuum3DCard extends HTMLElement {
     this._els = { title: $('.title'), chip: $('.chip'), viewport: $('.viewport'), status: $('.status'), panel: $('.panel'),
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
-      settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second') };
+      settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
+      camera: $('[data-camera]') };
+    this._camera = new LiveCamera(this._els.viewport, {
+      hass: () => this._hass, entity: () => this._config?.entity, t: (key) => this._t(key), onToggle: () => this._renderButtons(),
+    });
+    this._els.camera.addEventListener('click', () => this._camera.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
       this._view = b.dataset.view;
       this._follow = false;
@@ -543,7 +584,11 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     s.setCoverage(this._coverage);
     if (this._map) s.setMap(this._map);
-    this._io = new IntersectionObserver(([e]) => (e.isIntersecting ? this._scene?.start() : this._scene?.stop()));
+    this._io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) this._scene?.start();
+      else this._scene?.stop();
+      this._camera?.setOnScreen(e.isIntersecting);
+    });
     this._io.observe(this._els.viewport);
   }
 
@@ -561,6 +606,8 @@ class DreameVacuum3DCard extends HTMLElement {
     const newView = c.view !== this._configView;   // else the view stays the one the person chose
     if (newView) this._view = this._configView = c.view;
     this._els.title.hidden = c.title === false || c.title === '';
+    this._els.camera.hidden = !c.camera;
+    if (!c.camera) this._camera.toggle(false);
     this._renderButtons();
     this._renderRoutines();
     this._status(this._noWebgl ? this._t('noWebgl') : !c.entity ? this._t('noEntity') : this._map ? '' : this._t('waiting'));
@@ -598,6 +645,9 @@ class DreameVacuum3DCard extends HTMLElement {
     r.querySelector('[data-zone]').setAttribute('aria-pressed', String(!!this._zoneMode));
     r.querySelector('[data-point]').setAttribute('aria-label', this._t('point'));
     r.querySelector('[data-point]').setAttribute('aria-pressed', String(!!this._pointMode));
+    this._els.camera.setAttribute('aria-label', this._t('camera'));
+    this._els.camera.setAttribute('aria-pressed', String(!!this._camera?.open));
+    this._camera?.render();
     r.querySelector('[data-station]').setAttribute('aria-label', this._t('station'));
     r.querySelector('[data-settings]').setAttribute('aria-label', this._t('settings'));
     r.querySelector('[data-cmd="return_to_base"]').setAttribute('aria-label', this._t('dock'));

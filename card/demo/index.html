@@ -132,6 +132,8 @@
       },
     },
     async callWS(msg) {
+      // The demo has no robot camera: its relay answers 404, and the card's camera says why there's no picture.
+      if (msg.type === 'auth/sign_path') return { path: `${msg.path.replace('/api/dreame_vacuum_3d/camera/', './no-camera/')}` };
       if (msg.type === 'dreame_vacuum_3d/history') return { cleanings: pastCleanings().map(({ path, ...c }) => c) };
       const found = msg.type === 'dreame_vacuum_3d/history/path' && pastCleanings().find((c) => c.start === msg.start);
       if (!found) throw { code: 'not_found', message: 'No map for that cleaning' };
@@ -168,6 +170,7 @@
     dry_time: Number(q.get('dry') ?? 1),   // minutes: short, so the floor dries while you watch
     routines: config.routines,
     effects,
+    camera: q.has('camera'),
     model: withModel ? { ...model, style: futuristic ? 'futuristic' : 'textured' } : undefined,
   });
   setConfig();

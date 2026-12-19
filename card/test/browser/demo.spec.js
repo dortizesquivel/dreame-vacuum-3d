@@ -990,3 +990,27 @@ test('an obstacle: tap its tag to have the robot ignore it, and again to avoid i
   await card.locator('.panel .clean').click();
   expect(await page.evaluate(() => window.demo.calls.at(-1).data.obstacle_ignored)).toBe(false);
 });
+
+test('the live camera opens in a corner, says why it has no picture, and closes', async ({ page }) => {
+  const errors = await open(page, '&camera');
+  const button = page.locator('dreame-vacuum-3d-card [data-camera]');
+  await expect(button).toBeVisible();
+  await button.click();
+  const cam = page.locator('dreame-vacuum-3d-card .cam');
+  await expect(cam).toBeVisible();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  // The demo has no camera: the relay's 404 is what a robot without Valetudo gets.
+  await expect(cam.locator('.cam-msg')).toHaveText(/Valetudo/);
+  await expect(cam).toHaveAttribute('data-state', 'error');
+  await cam.locator('[data-cam="expand"]').click();
+  await expect(cam).toHaveAttribute('data-expanded', 'true');
+  await cam.locator('[data-cam="close"]').click();
+  await expect(cam).toBeHidden();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
+});
+
+test('without camera: true there is no camera button', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('dreame-vacuum-3d-card [data-camera]')).toBeHidden();
+});
