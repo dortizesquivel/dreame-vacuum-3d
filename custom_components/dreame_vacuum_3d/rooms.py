@@ -72,7 +72,8 @@ class DreameRoomEntity(DreameEntity):
             name = (room.get("name") if room else None) or f"#{self._room}"
             if room is not None and self._attr_translation_placeholders.get("room") != name:
                 self._attr_translation_placeholders = {"room": name}
-                # Home Assistant keeps the name it worked out: setting and dropping _attr_name makes it work it out again.
+                # Home Assistant keeps the name it worked out:
+                # setting and dropping _attr_name makes it work it out again.
                 self._attr_name = None
                 del self._attr_name
             self.async_write_ha_state()
