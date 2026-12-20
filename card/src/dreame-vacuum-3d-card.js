@@ -6,6 +6,8 @@ import { readTheme } from './theme.js';
 import { thingLabel } from './things.js';
 
 const DOMAIN = 'dreame_vacuum_3d';
+// What a robot offers, in the map's messages with the rooms: room edits, the AI, camera frames for a 3D model.
+const FLAGS = ['room_edits', 'ai', 'views'];
 const ZOOM_STEP = 1.4;
 const REPLAY_SPEED = 20;     // a past cleaning plays this many times faster than the robot went
 const COVERAGE = 5;          // the coverage shows this many past cleanings
@@ -61,6 +63,7 @@ const STRINGS = {
     noWebgl: 'This browser cannot draw 3D (WebGL).',
     modelError: 'Could not load the model: {error}',
     view3d: '3D', plan: 'Plan', follow: 'Follow', download: "Download the robot's floor plan (JSON)",
+    downloadFrames: "Download the robot's floor plan and its camera's frames, for a 3D model (zip)",
     clean: 'Clean {room}', cancel: 'Cancel', close: 'Close', started: 'Cleaning {room}', failed: 'Could not start: {error}',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', missing: 'Not on the map: {rooms}',
     start: 'Start', pause: 'Pause', dock: 'Back to the dock', commandFailed: 'The robot did not take it: {error}',
@@ -103,6 +106,7 @@ const STRINGS = {
     noWebgl: 'Este navegador no puede dibujar en 3D (WebGL).',
     modelError: 'No se pudo cargar el modelo: {error}',
     view3d: '3D', plan: 'Plano', follow: 'Seguir', download: 'Descargar el plano del robot (JSON)',
+    downloadFrames: 'Descargar el plano del robot y las fotos de su cámara, para un modelo 3D (zip)',
     clean: 'Limpiar {room}', cancel: 'Cancelar', close: 'Cerrar', started: 'Limpiando {room}', failed: 'No se pudo empezar: {error}',
     zoomIn: 'Acercar', zoomOut: 'Alejar', missing: 'No están en el mapa: {rooms}',
     start: 'Empezar', pause: 'Pausar', dock: 'Volver a la base', commandFailed: 'El robot no lo aceptó: {error}',
@@ -738,7 +742,7 @@ class DreameVacuum3DCard extends HTMLElement {
     r.querySelector('[data-follow]').setAttribute('aria-pressed', String(!!this._follow));
     r.querySelector('[data-zoom="in"]').setAttribute('aria-label', this._t('zoomIn'));
     r.querySelector('[data-zoom="out"]').setAttribute('aria-label', this._t('zoomOut'));
-    r.querySelector('[data-download]').setAttribute('aria-label', this._t('download'));
+    this._labelDownload();
     r.querySelector('[data-history]').setAttribute('aria-label', this._t('history'));
     r.querySelector('[data-zone]').setAttribute('aria-label', this._t('zone'));
     r.querySelector('[data-zone]').setAttribute('aria-pressed', String(!!this._zoneMode));
@@ -1053,11 +1057,14 @@ class DreameVacuum3DCard extends HTMLElement {
   /** The first message has everything; later ones carry the rooms only when they changed, and the path's new strokes. */
   _onMap({ path_tail: tail, ...message }) {
     const first = !this._map;
-    this._map = { ...this._map, ...message };
+    // A message with the rooms has all of what the robot offers: what it no longer says is off.
+    const was = this._map && 'rooms' in message ? Object.fromEntries(Object.entries(this._map).filter(([k]) => !FLAGS.includes(k))) : this._map;
+    this._map = { ...was, ...message };
     if (tail) this._map.path = appendPath(this._map.path, tail);
     if (!this._noWebgl) this._status('');
     if (!this._replaying) this._scene?.setMap(this._map);   // a replay shows a past cleaning meanwhile
     if (first || 'rooms' in message) this._labelRoutines();
+    if (this._root && (first || 'rooms' in message)) this._labelDownload();
     if (this._els && (first || 'restrictions' in message)) this._els.restrict.hidden = !this._map.restrictions;
     if (this._hass) this._renderHead();
   }
@@ -1101,9 +1108,31 @@ class DreameVacuum3DCard extends HTMLElement {
     await this._start(data, name);
   }
 
-  /** The robot's floor plan as JSON, to build a 3D model of the house on it (see docs/house-model.md). */
-  _download() {
+  _labelDownload() {
+    this._root.querySelector('[data-download]').setAttribute('aria-label', this._t(this._map?.views ? 'downloadFrames' : 'download'));
+  }
+
+  /**
+   * The robot's floor plan as JSON, to build a 3D model of the house on it (see docs/house-model.md); with the camera's
+   * frames kept for that (a robot on Valetudo), a zip of both from the integration, with the camera as the card has it.
+   */
+  async _download() {
     if (!this._map?.grid) return;
+    if (this._map.views) {
+      const eye = this._config.camera || EYE, query = new URLSearchParams({ fov: eye.fov, height: eye.height, tilt: eye.tilt });
+      try {
+        const { path } = await this._hass.callWS({
+          type: 'auth/sign_path', path: `/api/${DOMAIN}/house/${this._config.entity}?${query}`, expires: 60,
+        });
+        const a = document.createElement('a');
+        a.href = path;
+        a.download = `house-${this._map.map_id}.zip`;
+        a.click();
+      } catch (err) {
+        this._status(String(err?.message ?? err));
+      }
+      return;
+    }
     const { map_id, grid, cells, rooms, dock } = this._map;
     const blob = new Blob([JSON.stringify({ map_id, grid, cells, rooms, dock })], { type: 'application/json' });
     const a = document.createElement('a');

@@ -1,4 +1,5 @@
-"""The pictures kept for a robot with AI on: frames of its camera and photos of obstacles (docs/AI.md).
+"""The pictures kept for a robot: with AI on, frames of its camera and photos of obstacles (docs/AI.md); with the
+frames for a 3D model of the house on, those (valetudo/views.py).
 
 They are JPEG files in `<config>/dreame_vacuum_3d/<entry id>/`, named `<unix time>-<kind>-<n>.jpg`, so they go with
 Home Assistant's backups and leave with the robot's entry. They're served, to users who may read the robot's vacuum,
@@ -20,7 +21,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
 
-PICTURE_NAME = re.compile(r"^\d{9,11}-(frame|obstacle|error)-\d{1,4}\.jpg$")
+PICTURE_NAME = re.compile(r"^\d{9,11}-(frame|obstacle|error|view)-\d{1,4}\.jpg$")
 KEEP_DAYS = 30
 
 
@@ -53,10 +54,17 @@ def save_picture(hass: HomeAssistant, entry_id: str, kind: str, image: bytes, wh
 
 
 def prune_pictures(hass: HomeAssistant, entry_id: str, keep: set[str], days: int = KEEP_DAYS) -> None:
-    """Delete the pictures older than `days`, except those in `keep` (in the executor)."""
+    """Delete the AI's pictures older than `days`, except `keep` (in the executor); not the frames for a model."""
     cutoff = time.time() - days * 86400
     for name in pictures(hass, entry_id):
-        if name not in keep and int(name.split("-")[0]) < cutoff:
+        if name not in keep and "-view-" not in name and int(name.split("-")[0]) < cutoff:
+            (pictures_dir(hass, entry_id) / name).unlink(missing_ok=True)
+
+
+def delete_pictures(hass: HomeAssistant, entry_id: str, names: list[str]) -> None:
+    """Delete these pictures (in the executor)."""
+    for name in names:
+        if PICTURE_NAME.match(name):
             (pictures_dir(hass, entry_id) / name).unlink(missing_ok=True)
 
 
