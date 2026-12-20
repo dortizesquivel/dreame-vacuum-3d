@@ -639,6 +639,7 @@ test('a click in the settings sheet counts though the robot sends an update in t
   const card = page.locator('dreame-vacuum-3d-card');
   await card.locator('[data-settings]').click();
   const strong = card.locator('.opts [data-key="suction_level"] [data-option="strong"]');
+  await strong.scrollIntoViewIfNeeded();   // it opens at the window's foot: a press past the edge goes nowhere
   const b = await steadyBox(strong);   // the sheet slides in: press where the button ends up
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
