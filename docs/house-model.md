@@ -93,10 +93,25 @@ its camera's pose in frames.json; and {OPTIONAL: FOLDER WITH PHONE PHOTOS, one s
    that is X = x / 1000, Z = -y / 1000. Check them first: draw the floor plan's wall edges at the floor (y = 0) over a
    dozen frames from these cameras; they should land on the walls' feet within a few pixels. Then treat the poses as a
    strong prior in step 4 (a few centimetres and 2 degrees each). Frames that are blurred, dark, or look straight at a
-   wall closer than 30 cm add little: leave them out. The frames see nothing above the camera's top edge, so take the
-   ceiling height from the phone photos, from the top of a door frame seen whole (doors are about 2.03 m), or ask me;
-   say which. Phone photos, if any, are placed as in the original step 3.
+   wall closer than 30 cm add little: leave them out. Phone photos, if any, are placed as in the original step 3.
+   With the cameras known there is little to refine: spend the time on the footprints and the heights.
+   Footprints: the "255" cells along each room's outline are its walls; groups of them touching a wall are furniture
+   against it or a chimney breast, groups inside are free-standing furniture. A table or chair may show only as its
+   legs: group nearby dots into one footprint, and check each one against the frames.
+   Ceiling height: down each column of each frame, find the strongest edge where the ray meets the room's outer walls
+   between 1.8 and 4 m up, and make a histogram of those heights over all the frames. Door tops (about 2.03 m) and
+   window tops show as peaks too; the ceiling is usually the highest strong one. Check it against a door seen whole,
+   or the phone photos, and tell me if they disagree.
+   Furniture heights: down each column, take the topmost strong edge where the ray enters the piece's footprint, and
+   use the most common height over many frames. That is the top of the face nearest the camera: a backrest set back
+   reads lower, so raise sofas and armchairs by eye from a few frames. Don't judge heights by the colours agreeing
+   between frames: in front of a plain wall, empty air looks consistent too.
+   Textures (step 6): the camera never sees the top of anything: give tops the colour of the upper part of their
+   sides. When baking the floor, mask the dock and anything on it, or they smear across it. About 100 px per metre is
+   enough for these frames.
 ```
+
+Tried on 408 frames rendered at 9 cm from the demo's made-up living room (ideal frames: exact poses, no blur), the agent rebuilt it as the same room: the walls full height with the window, the door, the bookcase and the fireplace; the floor with its wood and rug; the sofa, the table, the armchair and the bookcase in place and about the right size. The tops of the furniture came out plain and the sofa's backrest was lost. A real robot's frames are blurrier and its poses a few centimetres off, so expect less.
 
 ## Then, in Home Assistant
 
