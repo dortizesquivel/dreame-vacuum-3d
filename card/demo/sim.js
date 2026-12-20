@@ -328,7 +328,8 @@ export class Sim {
       room: this.map.rooms[id] ? id : null,
       active: this.active.slice(),
       zones: this.zones.slice(),
-      obstacles: this.found.map((t) => ({ code: 142, ignored: false, ...t })),   // code: the robot's, to ignore it by
+      // code: the robot's, to ignore it by; photo: the id of the picture it took of it (the demo draws it: see robotPhoto)
+      obstacles: this.found.map((t, i) => ({ code: 142, ignored: false, photo: `obstacle-${i}`, ...t })),
       new_cells: this.newCells.slice(),
     };
     const sent = this.sent;

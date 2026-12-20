@@ -24,6 +24,7 @@ CAPABILITIES = [
     "SpeakerTestCapability",
     "VoicePackManagementCapability",
     "CombinedVirtualRestrictionsCapability",
+    "ObstacleImagesCapability",
     "MapSegmentEditCapability",
 ]
 PRESETS = {
@@ -100,7 +101,7 @@ def vmap(*, path: list[float] | None = None, kitchen: str = "Kitchen", active: b
                 "__class": "PointMapEntity",
                 "type": "obstacle",
                 "points": [600, 510],
-                "metaData": {"label": "Shoes (96%)", "id": "abc"},
+                "metaData": {"label": "Shoes (96%)", "id": "0f1e2d3c-aaaa", "image": "/data/record/1.jpg"},
             },
             {
                 "__class": "PolygonMapEntity",

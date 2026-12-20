@@ -65,6 +65,7 @@ const STRINGS = {
     start: 'Start', pause: 'Pause', dock: 'Back to the dock', commandFailed: 'The robot did not take it: {error}',
     zone: 'Draw zones to clean', drawZone: 'Drag on the floor to draw a zone; draw more to clean them all', zoneSize: 'Zone of {w} × {h} m',
     cleanZone: 'Clean the zone', theZone: 'the zone', zones: '{n} zones: {sizes}', cleanZones: 'Clean {n} zones', theZones: '{n} zones',
+    photoOf: 'The robot\'s photo of the {thing}',
     restrict: 'No-go zones and virtual walls', no_go: 'No-go zone', no_mop: 'No-mop zone', wall: 'Virtual wall',
     drawRestrict: 'Drag on the floor to draw a {kind}; tap one to delete it',
     restrictCount: '{no_go} no-go, {no_mop} no-mop, {walls} walls', restrictPicked: '{kind} picked',
@@ -101,6 +102,7 @@ const STRINGS = {
     start: 'Empezar', pause: 'Pausar', dock: 'Volver a la base', commandFailed: 'El robot no lo aceptó: {error}',
     zone: 'Dibujar zonas para limpiar', drawZone: 'Arrastra sobre el suelo para dibujar una zona; dibuja más para limpiarlas todas', zoneSize: 'Zona de {w} × {h} m',
     cleanZone: 'Limpiar la zona', theZone: 'la zona', zones: '{n} zonas: {sizes}', cleanZones: 'Limpiar {n} zonas', theZones: '{n} zonas',
+    photoOf: 'La foto que hizo el robot: {thing}',
     restrict: 'Zonas prohibidas y paredes virtuales', no_go: 'Zona prohibida', no_mop: 'Zona sin fregar', wall: 'Pared virtual',
     drawRestrict: 'Arrastra en el suelo para dibujar: {kind}; toca una para borrarla',
     restrictCount: '{no_go} prohibidas, {no_mop} sin fregar, {walls} paredes', restrictPicked: '{kind} seleccionada',
@@ -254,6 +256,7 @@ const STYLE = `
   .panel button { font: inherit; font-size: 14px; font-weight: 500; color: var(--primary-text-color); background: none; cursor: pointer;
     border: 0; border-radius: 999px; padding: 0 16px; min-height: 40px; transition: background-color .15s, color .15s, transform .15s var(--dv-ease); }
   .panel button:hover { background: var(--dv-fill); }
+  .panel .photo { width: 100%; max-height: 260px; object-fit: contain; border-radius: 12px; background: #000; }
   .panel .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
   .panel .kinds button { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--dv-fill); }
   .panel .kinds button::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--kind); }
@@ -519,6 +522,7 @@ class DreameVacuum3DCard extends HTMLElement {
         </div>
         <div class="panel" hidden>
           <div class="msg" aria-live="polite"></div>
+          <img class="photo" hidden alt="">
           <div class="kinds" hidden></div>
           <div class="list" hidden></div>
           <button type="button" class="tune" hidden><svg viewBox="0 0 24 24"><path d="${ICONS.settings}"></path></svg><span></span></button>
@@ -539,7 +543,8 @@ class DreameVacuum3DCard extends HTMLElement {
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
-      camera: $('[data-camera]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds') };
+      camera: $('[data-camera]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo') };
+    this._els.photo.addEventListener('error', () => { this._els.photo.hidden = true; });
     this._els.camera.addEventListener('click', () => this._camera?.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
       this._view = b.dataset.view;
@@ -1264,6 +1269,21 @@ class DreameVacuum3DCard extends HTMLElement {
     clean.hidden = false;
     clean.textContent = this._t(o.ignored ? 'avoid' : 'ignore');
     this._obstacle = o;
+    if (o.photo) this._showPhoto(o, name);
+  }
+
+  /** The photo the robot took of an obstacle, through Home Assistant (it stays on the robot); nothing if there is none. */
+  async _showPhoto(o, name) {
+    const seq = this._seq, photo = this._els.photo;
+    try {
+      const { path } = await this._hass.callWS({
+        type: 'auth/sign_path', path: `/api/${DOMAIN}/obstacle_photo/${this._config.entity}/${encodeURIComponent(o.photo)}`, expires: 60,
+      });
+      if (seq !== this._seq || this._obstacle !== o) return;   // another tap since
+      photo.alt = this._t('photoOf', { thing: name });
+      photo.src = path;
+      photo.hidden = false;
+    } catch { /* no photo: the drawer says what to do about it all the same */ }
   }
 
   async _ignoreObstacle() {
@@ -1461,6 +1481,8 @@ class DreameVacuum3DCard extends HTMLElement {
     this._seq++;   // whatever the panel was waiting for is stale now
     this._stopReplay();
     if (this._els) {
+      this._els.photo.hidden = true;
+      this._els.photo.removeAttribute('src');
       this._els.list.hidden = true;
       this._els.coverage.hidden = true;
       this._els.opts.hidden = true;

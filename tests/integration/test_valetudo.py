@@ -70,6 +70,15 @@ async def _setup(
     return entry
 
 
+async def _until(check: Any) -> None:
+    """Wait (up to a second) for what a background task does, such as reading the map: setup doesn't wait for it."""
+    for _ in range(100):
+        if check():
+            return
+        await asyncio.sleep(0.01)
+    assert check()
+
+
 def _puts(aioclient_mock: AiohttpClientMocker) -> list[tuple[str, Any]]:
     return [
         (str(url).removeprefix(CAP), data)
@@ -397,7 +406,7 @@ async def test_streams_push_state_and_maps(hass: HomeAssistant, aioclient_mock: 
     # The stream's state keeps the volume and language the poll read.
     assert hass.states.get("number.dreame_x10_volume").state == "90"
     assert hass.states.get("sensor.dreame_x10_voice_language").state == "en"
-    assert entry.runtime_data.map.rooms["1"]["name"] == "Galley"
+    await _until(lambda: entry.runtime_data.map.rooms.get("1", {}).get("name") == "Galley")
 
 
 async def test_stream_errors_reconnect(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch) -> None:
@@ -450,11 +459,7 @@ async def test_poll_errors(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
 
 async def test_diagnostics(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     entry = await _setup(hass, aioclient_mock)
-    # The map is read in a background task, which setup doesn't wait for: wait for its rooms.
-    for _ in range(100):
-        if entry.runtime_data.map.rooms:
-            break
-        await asyncio.sleep(0.01)
+    await _until(lambda: entry.runtime_data.map.rooms)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["backend"] == "valetudo"
     assert diag["map"]["rooms"] == 2
@@ -484,17 +489,48 @@ async def test_camera_relay(hass: HomeAssistant, aioclient_mock: AiohttpClientMo
     assert (await client.get(f"/api/{DOMAIN}/camera/vacuum.dreame_x10")).status == HTTPStatus.FORBIDDEN
 
 
+async def test_obstacle_photos(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_client) -> None:
+    entry = await _setup(hass, aioclient_mock, camera=True)
+    img = f"{CAP}/ObstacleImagesCapability/img"
+    aioclient_mock.get(f"{img}/0f1e2d3c-aaaa", content=b"\xff\xd8jpeg", headers={"Content-Type": "image/jpeg"})
+    aioclient_mock.get(f"{img}/gone", status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(f"{img}/busy", status=HTTPStatus.INTERNAL_SERVER_ERROR)
+    aioclient_mock.get(f"{img}/text", text="no", headers={"Content-Type": "text/plain"})
+    aioclient_mock.get(f"{img}/down", exc=ClientError())
+    client = await hass_client()
+    url = f"/api/{DOMAIN}/obstacle_photo/vacuum.dreame_x10"
+    resp = await client.get(f"{url}/0f1e2d3c-aaaa")
+    assert resp.status == HTTPStatus.OK
+    assert resp.headers["Content-Type"] == "image/jpeg"
+    assert resp.headers["Cache-Control"] == "private, max-age=3600"
+    assert await resp.read() == b"\xff\xd8jpeg"
+    assert (await client.get(f"{url}/gone")).status == HTTPStatus.NOT_FOUND
+    assert (await client.get(f"{url}/not_an.id")).status == HTTPStatus.NOT_FOUND  # only ids, nothing else on the robot
+    for bad in ("busy", "text", "down"):
+        assert (await client.get(f"{url}/{bad}")).status == HTTPStatus.BAD_GATEWAY
+
+    # A robot without them, or with the camera off in its options: none.
+    entry.runtime_data.coordinator.capabilities.discard("ObstacleImagesCapability")
+    assert (await client.get(f"{url}/0f1e2d3c-aaaa")).status == HTTPStatus.NOT_FOUND
+    entry.runtime_data.coordinator.capabilities.add("ObstacleImagesCapability")
+    hass.config_entries.async_update_entry(entry, options={CONF_CAMERA: False})
+    assert (await client.get(f"{url}/0f1e2d3c-aaaa")).status == HTTPStatus.FORBIDDEN
+
+
 async def test_camera_needs_login_and_read_access(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_client_no_auth, hass_client, hass_admin_user
 ) -> None:
     entry = await _setup(hass, aioclient_mock, camera=True)
     anonymous = await hass_client_no_auth()
     assert (await anonymous.get(f"/api/{DOMAIN}/camera/vacuum.dreame_x10")).status == HTTPStatus.UNAUTHORIZED
+    photo = f"/api/{DOMAIN}/obstacle_photo/vacuum.dreame_x10/0f1e2d3c-aaaa"
+    assert (await anonymous.get(photo)).status == HTTPStatus.UNAUTHORIZED
     hass_admin_user.groups = []
     hass_admin_user.mock_policy({"entities": {"entity_ids": {"sensor.dreame_x10_state": True}}})
     assert entry.state is ConfigEntryState.LOADED
     client = await hass_client()
     assert (await client.get(f"/api/{DOMAIN}/camera/vacuum.dreame_x10")).status == HTTPStatus.FORBIDDEN
+    assert (await client.get(photo)).status == HTTPStatus.FORBIDDEN
 
 
 # The config flow.
