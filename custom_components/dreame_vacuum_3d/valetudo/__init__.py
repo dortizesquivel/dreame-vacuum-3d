@@ -63,7 +63,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
 
     listeners = hass.data[MAP_LISTENERS].setdefault(entry.entry_id, [])
-    live_map = ValetudoLiveMap(hass, client, listeners, lambda: coordinator.data.presets.get("operation_mode"))
+    live_map = ValetudoLiveMap(
+        hass,
+        client,
+        listeners,
+        lambda: coordinator.data.presets.get("operation_mode"),
+        room_edits="MapSegmentEditCapability" in capabilities,
+    )
     history = ValetudoHistory(hass, coordinator, client, lambda: live_map.message, history_store(hass, entry))
     await history.async_load()
     entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history)

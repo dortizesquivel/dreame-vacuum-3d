@@ -121,6 +121,7 @@ The card draws what the robot keeps to: no-go zones red and no-mop zones purple 
 - **`dreame_vacuum_3d.vacuum_merge_segments`**: `segments: [a, b]`, two rooms that touch; `PUT MapSegmentEditCapability {action: join_segments}`. Valetudo keeps the first's id and name.
 - **`dreame_vacuum_3d.vacuum_split_segments`**: `segment` and `line: [x0, y0, x1, y1]` in the map's mm, across the room from wall to wall; `{action: split_segment, pA, pB}`. The new room gets a new id and no name: rename it with `vacuum_rename_segment`.
 - The robot sends the new map at once; the card redraws the rooms. Names are Tasshack's. Through Xiaomi's cloud they say they aren't supported.
+- **In the card**: the map says `room_edits` when the robot has `MapSegmentEditCapability`. Then two rooms picked offer **Merge them**, and one room **Split it**: draw a line across it on the floor, then **Split**. Cancel leaves the room as it was.
 
 ## Live camera
 
@@ -145,7 +146,7 @@ Planned in order; each is its own pull request.
 4. **Editing them in the card** (done): the no-entry button draws no-go zones, no-mop zones and walls on the floor, a tap picks one to delete, and Save sends them all with that service.
 5. **Obstacle photos** (done: a tap on an obstacle shows the photo the robot took of it; see Live camera).
 6. **Local cleaning history** (done). Valetudo keeps none, so Home Assistant records each cleaning: from when the robot starts cleaning to when it is docked or idle again. The rooms are those it was asked to clean that it went into (with none asked, those it cleaned in), from the live map; the path is the live map's at the end, thinned to 4000 points; the time and area come from `CurrentStatisticsCapability` (else the clock's time, and no area). The last 30, paths too, are kept in `.storage/dreame_vacuum_3d.<entry>.history`, so the card's history, replays and coverage work as with the cloud. It ended completed when the robot docked with no error on the way. The cloud's per-room "last cleaned" sensors aren't made from it yet.
-7. **Room edits** (services done: `vacuum_merge_segments` and `vacuum_split_segments`, see Merging and splitting rooms). Next: doing it in the card.
+7. **Room edits** (done: `vacuum_merge_segments` and `vacuum_split_segments`, and in the card; see Merging and splitting rooms).
 8. **Dock state badges** (done: the state sensor reads `DockStatusStateAttribute`, so the robot gets the cloud's emptying, washing and drying badges at the dock).
 
 ## Not planned

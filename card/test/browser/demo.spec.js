@@ -1231,3 +1231,61 @@ test('an obstacle\'s photo: a tap on its tag shows the picture the robot took, a
   await expect(photo).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('rooms: two picked can be merged, and one split along a line drawn across it', async ({ page }) => {
+  const errors = await open(page, '&house=flat&view=plan');
+  const card = page.locator('dreame-vacuum-3d-card');
+  const ids = await page.evaluate(() => Object.keys(window.demo.card._map.rooms).map(Number));
+  const [a, b] = ids;
+
+  // Two rooms picked: Merge them; the second is gone from the map, its floor is the first's.
+  await page.evaluate(([a, b]) => { window.demo.card._pick(a); window.demo.card._pick(b); }, [a, b]);
+  await expect(card.locator('.panel .second')).toHaveText('Merge them');
+  await card.locator('.panel .second').click();
+  expect(await page.evaluate(() => window.demo.calls.at(-1))).toMatchObject({ service: 'vacuum_merge_segments', data: { segments: [a, b] } });
+  await expect(card.locator('.panel')).toBeHidden();
+  await expect.poll(() => page.evaluate((b) => String(b) in window.demo.card._map.rooms, b)).toBe(false);
+
+  // One room: Split it, draw a line across it, then Split; a new room appears.
+  const c = ids.find((id) => id !== a && id !== b);
+  await page.evaluate((c) => window.demo.card._pick(c), c);
+  await expect(card.locator('.panel .second')).toHaveText('Split it');
+  await card.locator('.panel .second').click();
+  await expect(card.locator('.panel .msg')).toContainText('Draw a line across');
+  const splitButton = card.locator('.panel .clean');
+  await expect(splitButton).toBeDisabled();
+  // Where the room's label is (map mm), on the screen: a line through it, top to bottom.
+  const [x, y] = await page.evaluate((c) => {
+    const s = window.demo.card._scene, r = window.demo.card._map.rooms[c];
+    const [X, Z] = s.xf.point(r.x, r.y), v = s.robot.position.clone().set(X, s.xf.floor, Z).project(s.camera);
+    const box = s.renderer.domElement.getBoundingClientRect();
+    return [box.left + ((v.x + 1) / 2) * box.width, box.top + ((1 - v.y) / 2) * box.height];
+  }, c);
+  await page.mouse.move(x - 2, y - 60);
+  await page.mouse.down();
+  await page.mouse.move(x + 2, y + 60, { steps: 8 });
+  await page.mouse.up();
+  await expect(splitButton).toBeEnabled();
+  const before = ids.length - 1;
+  await splitButton.click();
+  const call = await page.evaluate(() => window.demo.calls.at(-1));
+  expect(call).toMatchObject({ service: 'vacuum_split_segments', data: { segment: c } });
+  expect(call.data.line).toHaveLength(4);
+  await expect(card.locator('.panel')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => Object.keys(window.demo.card._map.rooms).length)).toBe(before + 1);
+
+  // Cancel while splitting: nothing sent.
+  await page.evaluate((c) => window.demo.card._pick(c), c);
+  await card.locator('.panel .second').click();
+  await card.locator('.panel .cancel').click();
+  expect(await page.evaluate(() => window.demo.calls.at(-1).service)).toBe('vacuum_split_segments');
+  expect(errors).toEqual([]);
+});
+
+test('without room edits (the cloud), a room picked has no merge or split', async ({ page }) => {
+  await open(page, '&house=flat&room_edits=0');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await page.evaluate(() => window.demo.card._pick(Number(Object.keys(window.demo.card._map.rooms)[0])));
+  await expect(card.locator('.panel .clean')).toBeVisible();
+  await expect(card.locator('.panel .second')).toBeHidden();
+});
