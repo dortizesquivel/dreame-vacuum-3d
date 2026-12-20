@@ -12,8 +12,10 @@ from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import BACKEND_VALETUDO, CONF_BACKEND
 from .coordinator import DreameDataUpdateCoordinator
 from .entity import DreameEntity, command
+from .valetudo import entities as valetudo_entities
 
 NUMBERS: tuple[NumberEntityDescription, ...] = (
     NumberEntityDescription(
@@ -34,6 +36,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up number entities for available properties."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        await valetudo_entities.async_setup_platform(hass, entry, async_add_entities, "number")
+        return
     coordinator: DreameDataUpdateCoordinator = entry.runtime_data.coordinator
     available = coordinator.device.available
     async_add_entities(

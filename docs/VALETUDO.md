@@ -76,8 +76,29 @@ Only what the card reads and what isn't already in Valetudo's own MQTT entities,
 | binary_sensor | `mop_attached` | `AttachmentStateAttribute` mop |
 | button | `empty` | `AutoEmptyDockManualTriggerCapability` |
 | button | `wash_mop`, `dry_mop`, `stop_drying` | `MopDock*ManualTriggerCapability`, if present |
+| number | `volume` | `SpeakerVolumeControlCapability`, 0-100 % |
+| button | `test_speaker` | `SpeakerTestCapability`: the robot plays its test sound |
+| sensor | `voice_language` | `VoicePackManagementCapability` `currentLanguage`: `en`, `zh`, or an installed pack's, like `es` |
+
+Volume and language aren't state attributes: the minute's poll reads them, and the state stream keeps the last values.
 
 Users who keep Valetudo's MQTT autodiscovery get both sets; the card only reads this integration's.
+
+## Voice packs
+
+The robot speaks with the sounds of a pack: `<id>.ogg` files (Ogg Vorbis, 16 kHz mono), one per event, packed as a `.tar.gz` with no folder. Its own are English and Chinese (`/audio/EN`, `/audio/ZH`); the Xiaomi app downloaded the others, so a rooted robot has only those two.
+
+- **`dreame_vacuum_3d.vacuum_install_voice_pack`** (`valetudo/voice.py`): `language` (the pack's code, like `ES`) and either `file` (a pack in Home Assistant's config folder) or `url` and `md5`. Valetudo asks the robot to fetch it (`PUT VoicePackManagementCapability {"action": "download", …}`); the robot checks the MD5, unpacks it into `/data/personalized_voice/<language>` and speaks in it from then on. The service waits up to 2 minutes for it.
+- **A file** is offered to the robot at `/api/dreame_vacuum_3d/voice_pack/<token>`, without a login (the robot has none): the token is random and works for 10 minutes. The URL uses Home Assistant's own address over plain HTTP when it has one, else its local network URL, since the robot may not trust a certificate.
+- **A Spanish pack** made this way is published at [dreame-voice-pack-es](https://github.com/dortizesquivel/dreame-voice-pack-es); an X10+ downloads it straight from GitHub over HTTPS.
+- **Making a pack:** `scripts/voice_pack/make_voice_pack.py` speaks each phrase of a list with a [Wyoming](https://github.com/OHF-Voice/wyoming) TTS server (Piper, or any other Home Assistant uses) and packs the files. `scripts/voice_pack/es.tsv` has the robot's 156 phrases in Spanish (Spain), with its English beside each; the chimes (0 and 200) come from a copy of the robot's own pack (`--sounds`). Ids are an X10+'s (`dreame.vacuum.p2114a`); other Dreame models share most of them.
+  ```bash
+  ssh root@robot 'tar -C /audio -cf - EN' | tar -xf -       # the robot's own sounds
+  pip install numpy soundfile soxr
+  python scripts/voice_pack/make_voice_pack.py --host <tts host> --port 10200 --sounds EN --out voice_es.tar.gz
+  ```
+  Then copy `voice_es.tar.gz` to `/config/dreame_vacuum_3d/` and call the service with `language: ES` and `file: dreame_vacuum_3d/voice_es.tar.gz`.
+- A voice cloned from a recording speaks with that person's voice: share a pack only when its voice isn't a real person's, or they agreed.
 
 ## Live camera
 

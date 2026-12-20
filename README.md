@@ -75,6 +75,16 @@ A robot rooted with [Valetudo](https://valetudo.cloud) no longer talks to Xiaomi
   camera: true
   ```
 
+- **The robot's voice in your language.** A rooted robot speaks only English or Chinese. The `vacuum_install_voice_pack` service installs a voice pack, from a URL or from Home Assistant's config folder; a ready-made Spanish one is at [dreame-voice-pack-es](https://github.com/dortizesquivel/dreame-voice-pack-es). `scripts/voice_pack/` makes one with any voice your Home Assistant speaks with (a Wyoming TTS server, such as Piper): see [docs/VALETUDO.md](docs/VALETUDO.md#voice-packs). The robot's volume, a speaker test and the language it speaks in are entities too.
+  ```yaml
+  action: dreame_vacuum_3d.vacuum_install_voice_pack
+  target:
+    entity_id: vacuum.robot
+  data:
+    language: ES
+    url: https://github.com/dortizesquivel/dreame-voice-pack-es/raw/main/voice_es.tar.gz
+    md5: 8c3a8b5b12c2648c20fd91b7aa75d0c7
+  ```
 - Keep using Valetudo's own MQTT entities if you like: the two sets live side by side.
 
 How it works, and what comes next: [docs/VALETUDO.md](docs/VALETUDO.md).

@@ -20,6 +20,9 @@ CAPABILITIES = [
     "AutoEmptyDockManualTriggerCapability",
     "MapSegmentRenameCapability",
     "DuststreamingCapability",
+    "SpeakerVolumeControlCapability",
+    "SpeakerTestCapability",
+    "VoicePackManagementCapability",
 ]
 PRESETS = {
     "FanSpeedControlCapability": ["low", "medium", "high", "max"],
@@ -101,7 +104,19 @@ def sse(event: str, data: Any) -> bytes:
     return f": sse-keep-alive\n\nevent: {event}\ndata: {json.dumps(data)}\n\n".encode()
 
 
-def mock_robot(aioclient_mock: Any, *, state: list[dict[str, Any]] | None = None, map_data: Any = None) -> None:
+def voice(language: str = "en", status: str = "idle") -> dict[str, Any]:
+    status_class = "ValetudoVoicePackOperationStatus"
+    return {"currentLanguage": language, "operationStatus": {"__class": status_class, "type": status}}
+
+
+def mock_robot(
+    aioclient_mock: Any,
+    *,
+    state: list[dict[str, Any]] | None = None,
+    map_data: Any = None,
+    language: str = "en",
+    voice_status: str = "idle",
+) -> None:
     """Register the fake robot's API on Home Assistant's aiohttp mocker."""
     aioclient_mock.get(f"{BASE}/valetudo", json={"embedded": True, "systemId": SYSTEM_ID})
     aioclient_mock.get(f"{BASE}/valetudo/version", json={"release": "2026.10.0", "commit": "abc"})
@@ -114,3 +129,5 @@ def mock_robot(aioclient_mock: Any, *, state: list[dict[str, Any]] | None = None
     aioclient_mock.get(f"{BASE}/robot/state/map", json=map_data if map_data is not None else vmap())
     aioclient_mock.get(f"{BASE}/robot/state/map/sse", text="")
     aioclient_mock.put(f"{BASE}/robot/capabilities/BasicControlCapability", text="")
+    aioclient_mock.get(f"{BASE}/robot/capabilities/SpeakerVolumeControlCapability", json={"volume": 90})
+    aioclient_mock.get(f"{BASE}/robot/capabilities/VoicePackManagementCapability", json=voice(language, voice_status))

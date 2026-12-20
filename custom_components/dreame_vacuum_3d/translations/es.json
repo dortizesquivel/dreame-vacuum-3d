@@ -618,6 +618,9 @@
       },
       "room_last_cleaned": {
         "name": "Última limpieza de {room}"
+      },
+      "voice_language": {
+        "name": "Idioma de la voz"
       }
     },
     "binary_sensor": {
@@ -857,6 +860,9 @@
       },
       "start_fast_mapping": {
         "name": "Mapeo rápido"
+      },
+      "test_speaker": {
+        "name": "Probar altavoz"
       }
     },
     "time": {
@@ -929,6 +935,21 @@
     },
     "valetudo_unsupported": {
       "message": "Valetudo en este robot no ofrece {what}"
+    },
+    "voice_pack_source": {
+      "message": "Indica un fichero de paquete de voz, o su URL y su MD5"
+    },
+    "voice_pack_file": {
+      "message": "No hay ningún paquete de voz en {file} dentro de la carpeta de configuración de Home Assistant"
+    },
+    "voice_pack_language": {
+      "message": "«{language}» no es un código de idioma, como ES"
+    },
+    "voice_pack_no_url": {
+      "message": "El robot no puede llegar a Home Assistant: configura su URL de la red local"
+    },
+    "voice_pack_failed": {
+      "message": "El robot no ha podido instalar el paquete de voz: comprueba que llega a la URL y que el MD5 es correcto"
     }
   },
   "services": {
@@ -1177,6 +1198,28 @@
         "obstacle_ignored": {
           "name": "Ignorado",
           "description": "Activado, el robot pasa por encima; desactivado, lo evita."
+        }
+      }
+    },
+    "vacuum_install_voice_pack": {
+      "name": "Instalar paquete de voz",
+      "description": "Hace que el robot descargue un paquete de voz y hable en su idioma. Indica un .tar.gz de la carpeta de configuración de Home Assistant, o la URL de uno y su MD5. Solo robots con Valetudo.",
+      "fields": {
+        "language": {
+          "name": "Idioma",
+          "description": "El código de idioma del paquete, como ES. El robot habla en él cuando se instala."
+        },
+        "file": {
+          "name": "Fichero",
+          "description": "Un paquete en la carpeta de configuración de Home Assistant, como dreame_vacuum_3d/voice_es.tar.gz. Home Assistant se lo ofrece al robot unos minutos y calcula su MD5."
+        },
+        "url": {
+          "name": "URL",
+          "description": "De dónde descarga el robot el paquete, en vez de un fichero."
+        },
+        "md5": {
+          "name": "MD5",
+          "description": "El MD5 del paquete, necesario con una URL: el robot lo comprueba."
         }
       }
     }

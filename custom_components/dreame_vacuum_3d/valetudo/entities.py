@@ -12,10 +12,12 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorEntityDescription
 from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
+from homeassistant.components.number import NumberEntity, NumberEntityDescription, NumberMode
 from homeassistant.components.select import SelectEntity, SelectEntityDescription
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorEntityDescription
 from homeassistant.components.vacuum import StateVacuumEntity, VacuumActivity, VacuumEntityFeature
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -27,6 +29,7 @@ from ..const import DOMAIN
 from .client import ValetudoError
 from .convert import to_valetudo
 from .coordinator import ValetudoCoordinator
+from .voice import install as install_voice_pack
 
 CAP = "/robot/capabilities/"
 SPOT_HALF = 750  # mm: a spot clean is a 1.5 m square around the point, like the robot's own spot clean
@@ -293,6 +296,15 @@ class ValetudoVacuum(ValetudoEntity, StateVacuumEntity):
             {"action": "rename_segment", "segment_id": str(segment_id), "name": segment_name},
         )
 
+    @command
+    async def async_install_voice_pack(
+        self, language: str, url: str | None = None, file: str | None = None, md5: str | None = None
+    ) -> None:
+        if "VoicePackManagementCapability" not in self.coordinator.capabilities:
+            raise unsupported("voice packs")
+        await install_voice_pack(self.hass, self.client, language=language, url=url, file=file, md5=md5)
+        await self.coordinator.async_request_refresh()
+
     # The cloud backend's other services have no Valetudo counterpart (yet).
     async def async_remote_control_move_step(self, **kwargs: Any) -> None:
         raise unsupported("remote control")
@@ -367,6 +379,44 @@ class ValetudoErrorSensor(ValetudoEntity, SensorEntity):
         return data.error or ("error" if data.status == "error" else "no_error")
 
 
+class ValetudoVoiceLanguageSensor(ValetudoEntity, SensorEntity):
+    """`voice_language`: the language the robot speaks in (`en`, `zh`, or an installed pack's, like `es`)."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self) -> str | None:
+        return self.coordinator.data.language
+
+
+class ValetudoVolume(ValetudoEntity, NumberEntity):
+    """`volume`: how loud the robot speaks, 0-100 %."""
+
+    def __init__(self, coordinator: ValetudoCoordinator) -> None:
+        super().__init__(
+            coordinator,
+            NumberEntityDescription(
+                key="volume",
+                native_min_value=0,
+                native_max_value=100,
+                native_step=1,
+                mode=NumberMode.SLIDER,
+                native_unit_of_measurement=PERCENTAGE,
+                entity_category=EntityCategory.CONFIG,
+            ),
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        return self.coordinator.data.volume
+
+    @command
+    async def async_set_native_value(self, value: float) -> None:
+        await self.client.put(f"{CAP}SpeakerVolumeControlCapability", {"action": "set_volume", "value": int(value)})
+        self.coordinator.data.volume = int(value)
+        self.async_write_ha_state()
+
+
 class ValetudoPresetSelect(ValetudoEntity, SelectEntity):
     """A Valetudo preset (fan speed, water grade, operation mode) under the cloud backend's option names."""
 
@@ -397,7 +447,7 @@ class ValetudoMopAttached(ValetudoEntity, BinarySensorEntity):
 
 
 class ValetudoDockButton(ValetudoEntity, ButtonEntity):
-    """A dock action: empty the dust bin, wash or dry the mop."""
+    """A one-shot action: empty the dust bin, wash or dry the mop, or play the speaker's test sound."""
 
     def __init__(self, coordinator: ValetudoCoordinator, key: str, capability: str, body: dict[str, str]) -> None:
         super().__init__(coordinator, ButtonEntityDescription(key=key))
@@ -416,10 +466,15 @@ def _entities(platform: str, coordinator: ValetudoCoordinator) -> list[Any]:
     if platform == "vacuum":
         return [ValetudoVacuum(coordinator)]
     if platform == "sensor":
-        return [
+        sensors: list[Any] = [
             ValetudoStateSensor(coordinator, SensorEntityDescription(key="state")),
             ValetudoErrorSensor(coordinator, SensorEntityDescription(key="error")),
         ]
+        if "VoicePackManagementCapability" in caps:
+            sensors.append(ValetudoVoiceLanguageSensor(coordinator, SensorEntityDescription(key="voice_language")))
+        return sensors
+    if platform == "number":
+        return [ValetudoVolume(coordinator)] if "SpeakerVolumeControlCapability" in caps else []
     if platform == "select":
         selects = (
             ("cleaning_mode", "operation_mode", "OperationModeControlCapability", MODE),
@@ -444,6 +499,7 @@ def _entities(platform: str, coordinator: ValetudoCoordinator) -> list[Any]:
             ("stop_washing", "MopDockCleanManualTriggerCapability", {"action": "stop"}),
             ("dry_mop", "MopDockDryManualTriggerCapability", {"action": "start"}),
             ("stop_drying", "MopDockDryManualTriggerCapability", {"action": "stop"}),
+            ("test_speaker", "SpeakerTestCapability", {"action": "play_test_sound"}),
         )
         return [ValetudoDockButton(coordinator, key, cap, body) for key, cap, body in buttons if cap in caps]
     return []

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 import logging
 from typing import Any
@@ -18,6 +18,7 @@ from .client import ValetudoAuthError, ValetudoClient, ValetudoError, wait_or_st
 
 _LOGGER = logging.getLogger(__name__)
 
+CAP = "/robot/capabilities/"
 POLL = timedelta(seconds=60)
 RECONNECT = 10.0  # s before reopening a broken SSE stream
 
@@ -34,6 +35,9 @@ class ValetudoState:
     dock: str | None = None
     presets: dict[str, str] = field(default_factory=dict)
     attachments: dict[str, bool] = field(default_factory=dict)
+    # Settings that aren't state attributes, read by the poll (the SSE stream keeps the last ones).
+    volume: int | None = None
+    language: str | None = None
 
     @classmethod
     def from_attributes(cls, attributes: list[dict[str, Any]]) -> ValetudoState:
@@ -80,7 +84,14 @@ class ValetudoCoordinator(DataUpdateCoordinator[ValetudoState]):
 
     async def _async_update_data(self) -> ValetudoState:
         try:
-            return ValetudoState.from_attributes(await self.client.get("/robot/state/attributes") or [])
+            state = ValetudoState.from_attributes(await self.client.get("/robot/state/attributes") or [])
+            if "SpeakerVolumeControlCapability" in self.capabilities:
+                volume = (await self.client.get(f"{CAP}SpeakerVolumeControlCapability") or {}).get("volume")
+                state.volume = int(volume) if isinstance(volume, (int, float)) else None
+            if "VoicePackManagementCapability" in self.capabilities:
+                language = (await self.client.get(f"{CAP}VoicePackManagementCapability") or {}).get("currentLanguage")
+                state.language = str(language).lower() if language else None
+            return state
         except ValetudoAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except ValetudoError as err:
@@ -92,7 +103,10 @@ class ValetudoCoordinator(DataUpdateCoordinator[ValetudoState]):
             try:
                 async for event, data in self.client.events("/robot/state/attributes/sse"):
                     if event == "StateAttributesUpdated" and isinstance(data, list):
-                        self.async_set_updated_data(ValetudoState.from_attributes(data))
+                        state = ValetudoState.from_attributes(data)
+                        if self.data is not None:
+                            state = replace(state, volume=self.data.volume, language=self.data.language)
+                        self.async_set_updated_data(state)
                     if self._stop.is_set():
                         return
             except ValetudoError as err:

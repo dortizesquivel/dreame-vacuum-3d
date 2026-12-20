@@ -270,6 +270,16 @@ def _register_entity_services(platform: entity_platform.EntityPlatform) -> None:
         "async_set_obstacle_ignore",
     )
     platform.async_register_entity_service(
+        "vacuum_install_voice_pack",
+        {
+            vol.Required("language"): cv.string,
+            vol.Exclusive("url", "pack"): cv.url,
+            vol.Exclusive("file", "pack"): cv.string,
+            vol.Optional("md5"): cv.string,
+        },
+        "async_install_voice_pack",
+    )
+    platform.async_register_entity_service(
         "vacuum_dock_action",
         {vol.Required("action"): vol.In(tuple(_DOCK_ACTIONS))},
         "async_dock_action",
@@ -454,6 +464,10 @@ class DreameVacuumEntity(DreameEntity, StateVacuumEntity):
         await self.coordinator.async_request_refresh()
 
     # Map: fetch it, make a new one, name its rooms and the order and settings it cleans them with, and its copies.
+
+    async def async_install_voice_pack(self, **kwargs: Any) -> None:
+        """Voice packs are installed through Valetudo only (docs/VALETUDO.md)."""
+        raise self._not_supported("voice packs")
 
     def _not_supported(self, feature: str) -> ServiceValidationError:
         return ServiceValidationError(

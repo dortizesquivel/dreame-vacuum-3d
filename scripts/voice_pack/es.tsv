@@ -1,0 +1,157 @@
+# id	Spanish (Spain)	the robot's English, for reference
+1	Esperando la configuración de red.	Waiting for the network configuration.
+2	No puedo conectarme a la red wifi. Revisa la contraseña y vuelve a intentarlo más tarde.	Unable to connect to the wifi network. Please check wifi password and try again later.
+3	No puedo conectarme al servidor. Revisa tu red y vuelve a intentarlo más tarde.	Unable to connect to the server. Please check your local network and try again later.
+4	He salido del modo de configuración de red.	Robot has exited network configuration mode.
+5	Red conectada.	Network connected successfully.
+6	No se ha podido conectar a la red. Vuelve a intentarlo más tarde.	Network connection failed. Please try again later.
+7	Empiezo a limpiar.	Start cleaning.
+8	Empiezo la limpieza localizada.	Start spot cleaning.
+9	Empiezo la limpieza programada.	Start scheduled cleaning.
+10	Sigo con la limpieza.	Start resuming cleaning.
+11	En pausa.	Paused.
+12	Limpieza terminada.	Cleaning task completed.
+13	Vuelvo a la base a cargar.	Returning to the dock to charge.
+14	Batería baja. Vuelvo a la base a cargar y seguiré cuando termine.	Low battery. Returning to the dock to charge. Robot will resume working after charging.
+15	Vuelvo al punto de partida.	I'm about to return to the starting point.
+16	Batería baja. Vuelvo al punto de partida. Por favor, cárgame.	Low battery. I'm about to return to the starting point. Please charge me.
+17	Por favor, llévame a la base para cargar.	Please move robot to the dock to charge.
+18	Cargando.	Charging.
+19	Por favor, sácame de la base antes de apagarme.	Please move robot from the dock before turning it off.
+20	Batería baja.	Low battery.
+21	Batería baja. Me voy a apagar.	Low battery. Robot will turn off.
+22	Por favor, llévame a la zona que quieres limpiar.	Please move robot to an area that needs to be cleaned.
+23	Depósito de agua colocado.	Water tank has been installed.
+24	Comprueba que el depósito de agua está bien colocado.	Please check whether water tank is installed properly.
+25	Batería baja. No puedo hacer la limpieza programada.	Low battery. Unable to carry out the scheduled cleanup.
+26	Restaurando los ajustes de fábrica.	Restoring to factory settings.
+27	Actualizando. Tardaré unos cinco minutos. No me apagues ni empieces una limpieza.	Updating. Taking about five minutes. Do not turn off nor start a cleaning task.
+28	Actualización completada.	Updated successfully.
+29	La actualización ha fallado. Vuelve a intentarlo.	Update failed, please try again.
+30	Ubicándome, espera un momento.	Positioning, please wait.
+31	No he podido ubicarme. El mapa no es válido. Empiezo una limpieza nueva.	Positioning failed. Map is invalid. Robot will start a new cleanup.
+33	Error del sensor de navegación visual. Límpialo y reiníciame.	Visual navigation sensor error. Please wipe it clean and restart.
+34	Falta el depósito de polvo. Por favor, colócalo.	Dustbin not installed. Please install it.
+35	Error del cepillo principal. Revísalo y límpialo.	Main brush error. Please check and clean it.
+36	Error del cepillo lateral. Revísalo y límpialo.	Side brush error. Please check and clean it.
+37	Error de la rueda derecha. Revísala y límpiala.	Right wheel error. Please check and clean it.
+38	Error de la rueda izquierda. Revísala y límpiala.	Left wheel error. Please check and clean it.
+39	Por favor, limpia los sensores de desnivel.	Please clean cliff sensor.
+40	Me he atascado. Muéveme a otro sitio para seguir.	Robot stuck. Please move it to a new position to restart.
+41	Tengo las ruedas en el aire. Por favor, déjame en el suelo.	Robot's wheels suspended. Please move robot back on the ground.
+42	Revisa y limpia el filtro.	Please check and clean filter.
+43	Error del parachoques. Dale un toque suave para ver si rebota.	Bumper error. Please gently tap to see if it rebounds.
+44	Error. Consulta el manual o contacta con el servicio técnico.	Error. Please check the user manual or contact customer service.
+45	¡Estoy aquí!	I am here.
+46	Robot y teléfono conectados. Vuelve a la aplicación para ver el resultado.	Robot and phone connected. Please return to App to wait for the result.
+47	Empiezo a cargar.	Start charging.
+48	Batería baja. Vuelvo a la base.	Low battery. Returning to the dock.
+49	He detectado un campo magnético fuerte. Apártame y reiníciame.	High intensity magnetic field detected. Please move robot away and restart.
+50	Error de carga. Limpia los contactos de carga.	Charging error. Please clean charging contacts.
+51	La batería está demasiado caliente o demasiado fría. Espera a que vuelva a su temperatura normal.	Battery overheating or overcooling. Please wait until the battery's temperature returns to normal. Then continue to use.
+52	Estoy inclinado. Ponme en un suelo plano para seguir.	Robot tilted. Please put it on a level ground to restart.
+53	Estoy en una zona prohibida. Sácame de ahí y reiníciame.	Virtual no-go zone detected. Please move robot away and restart.
+54	Ya sé dónde estoy. Sigo limpiando.	Positioning succeeded. Resuming cleaning.
+55	Ya sé dónde estoy. Sigo volviendo a la base.	Positioning succeeded. Resuming returning to the dock.
+56	Empiezo a limpiar las habitaciones elegidas.	Start selected room cleaning.
+57	Empiezo a limpiar la zona.	Start zoned cleaning.
+58	Sigo con la limpieza.	Proceed with cleaning task.
+59	Fregado terminado. Quita el depósito de agua cuando puedas.	Mopping completed. Please remove water tank timely.
+60	Error del sensor de flujo óptico. Límpialo y reiníciame.	Optical flow sensor error. Please wipe the optical flow sensor clean and restart.
+61	Empiezo a fregar.	Start mopping.
+62	Empiezo la limpieza con control remoto.	Start remote control cleaning.
+63	Depósito de agua quitado.	Water tank has been removed.
+64	No he podido ubicarme. El mapa no es válido. Vuelvo a la base.	Positioning failed. Map is invalid. Robot will return to dock.
+65	Sigo volviendo a la base.	Resume returning to the dock.
+66	El filtro está gastado. Cámbialo cuando puedas.	Filter worn out. Please replace it timely.
+67	El cepillo lateral está gastado. Cámbialo cuando puedas.	Side brush worn out. Please replace it timely.
+68	El cepillo principal está gastado. Cámbialo cuando puedas.	Main brush worn out. Please replace it timely.
+69	Tengo el camino bloqueado. Muéveme a otro sitio para seguir.	Cleanup path blocked. Please move robot to a new position to restart.
+71	Error del sensor láser. Revísalo y límpialo.	Laser sensor error. Please check and clean the laser sensor.
+72	Comprueba si la tapa del sensor láser está atascada.	Please check whether laser distance sensor cover is jammed.
+73	Error del sensor de borde. Revísalo y límpialo.	Edge sensor error. Please check and clean it.
+74	Intenta limpiar los sensores de obstáculos.	Please try to clean the obstacle sensors.
+75	Puede que el filtro esté húmedo u obstruido.	Filter may not be dry or may be blocked.
+76	Empiezo la limpieza localizada.	Spot cleanup is starting.
+77	Por favor, enciéndeme fuera de la alfombra.	Please start robot in non-carpet area.
+81	Error del sensor de ultrasonidos. Reiníciame o contacta con el servicio técnico.	Ultrasonic sensor error. Please restart robot or contact customer service.
+82	Empiezo a hacer el mapa.	Start mapping.
+83	Sigo haciendo el mapa.	Proceed with mapping.
+84	Mapa terminado.	Mapping completed.
+85	Ya sé dónde estoy. Sigo haciendo el mapa.	Positioning succeeded. Proceeding with mapping.
+86	No he podido ubicarme. Vuelvo a empezar el mapa.	Positioning failed. Restarting mapping.
+91	Falta el depósito de agua limpia. Colócalo para que pueda seguir.	The clean water tank is not installed. Please install it before the robot carries on working.
+93	No queda bastante agua limpia. Rellena el depósito para que pueda seguir.	There is not enough water in the clean water tank. Add water to the tank before the robot carries on working.
+97	Falta la bolsa del polvo. Colócala para que pueda seguir.	The dust collection bag is not installed. Please install it before the robot carries on working.
+99	La tapa de la base está abierta. Ciérrala para que pueda seguir.	The upper cover of charging and dust collection compartment is not closed. Please close the upper cover before the robot carries on working.
+102	La bolsa del polvo está llena o el conducto está obstruido. Cambia la bolsa o limpia el conducto.	The dust collection bag is full or the air duct is blocked. Please replace the bag with a new one or clean the air duct in time.
+103	Bandeja de lavado colocada. Sigo trabajando.	The mop pad wash board is installed. The robot resumes working.
+104	Falta la bandeja de lavado de las mopas. Colócala y cierra bien los dos cierres.	The mop pad wash board is not installed. Please ensure that a wash board is installed and clasps on its both sides are tightly fastened.
+106	Empiezo a lavar las mopas.	Start cleaning the mop.
+107	Empiezo a escurrir las mopas.	Start dehydrating the mop.
+108	El nivel de agua de la bandeja de lavado no es normal. Límpiala para que no se atasque.	The water level of mop pad wash board is abnormal. Please clean it in time to avoid blockage.
+109	Hay un problema con el depósito de agua sucia. Comprueba que está colocado y vacíalo.	An exception occurred in the dirty water tank. Please ensure that a dirty water tank is installed and timely empty the dirty water inside.
+110	Empiezo a vaciar el depósito de polvo.	Start auto empty.
+111	Faltan las mopas. Colócalas para que pueda seguir.	Mop pads off. Please install them before resuming working.
+112	Por favor, devuélveme a la base antes de usarme.	Place robot back onto the self-wash base before use.
+113	Tarea terminada. Vacía el depósito de agua sucia cuando puedas.	Task completed. Please empty waste tank timely.
+114	Mopas colocadas.	Mop pads installed.
+115	Mopas quitadas.	Mop pads removed.
+116	Bloqueo infantil activado. Botones bloqueados.	Child lock on. Buttons locked.
+117	Bloqueo infantil desactivado. Botones desbloqueados.	Child lock off. Buttons unlocked.
+118	Botones bloqueados. Mantén pulsado el botón de la base para desbloquearlos.	Buttons locked. Press and hold the dock button to unlock.
+126	Empiezo a limpiar.	Start cleaning.
+127	Empiezo la limpieza localizada.	Start spot cleaning.
+128	Empiezo el fregado localizado.	Start spot mopping.
+129	Empiezo la limpieza programada.	Start scheduled cleaning.
+130	Empiezo el fregado programado.	Start scheduled mopping.
+131	Empiezo la limpieza localizada.	Start spot cleaning.
+132	Empiezo el fregado localizado.	Start spot mopping.
+133	Empiezo a limpiar las habitaciones elegidas.	Start selected room cleaning.
+134	Empiezo a fregar las habitaciones elegidas.	Start selected room mopping.
+135	Empiezo a limpiar la zona.	Start zoned cleaning.
+136	Empiezo a fregar la zona.	Start zoned mopping.
+137	Sigo limpiando.	Resume cleaning.
+138	Sigo fregando.	Resume mopping.
+139	Sigo volviendo a la base para lavar las mopas.	Resume returning to the base for self-cleaning.
+140	He detectado un sitio nuevo. Vuelvo a la base.	New environment is detected. Returning to the self-wash base.
+141	Error de las mopas. Revísalas y límpialas.	Mop pad error. Please check and clean it.
+142	Las mopas están gastadas. Cámbialas cuando puedas.	Mop pad worn out. Please replace it timely.
+143	Limpieza terminada.	Cleaning completed.
+144	Fregado terminado.	Mopping completed.
+145	Ya sé dónde estoy. Sigo limpiando.	Positioning successful. Resume cleaning.
+146	Ya sé dónde estoy. Sigo fregando.	Positioning successful. Resume mopping.
+148	Vuelvo a la base para lavar las mopas.	Return to the base for self-cleaning.
+149	No puedo llegar a la zona elegida. Quita los obstáculos del camino.	Unable to reach the specified area. Please try to clear obstacles in the path.
+150	No puedo llegar a la zona elegida. Prueba a quitar las zonas prohibidas del camino.	Unable to reach the specified area. Please try to delete no-go zones in the path.
+151	Tengo el camino bloqueado. Quita los obstáculos que tengo alrededor.	The path is blocked. Please try to clear obstacles around your robot.
+152	Tengo el camino bloqueado. Quita las zonas prohibidas o sácame de esta zona.	The path is blocked. Please try to delete no-go zones or move your robot out of this area.
+153	Estoy dentro de una zona prohibida. Por favor, sácame de aquí.	Your robot is detected in the no-go zone. Please move your robot out of this area.
+154	Demasiadas órdenes seguidas. Vuelve a intentarlo más tarde.	Operated too frequently. Please try again later.
+155	Vuelvo a la base.	Start to return to the charging and the mop cleaning dock.
+156	Bandeja de las mopas quitada.	Mop pad tray uninstalled.
+157	Ya estoy en la base.	Am already at the charging and the mop cleaning dock.
+159	Vuelvo a la base.	Return to the charging and mop cleaning dock.
+160	Por favor, sácame de la base y vuelve a intentarlo.	Please move the robot away from the charging and mop cleaning dock and try again.
+165	Hay algo atascado en la entrada de agua de la base. Revísala y límpiala.	There is a foreign object in the dock's automatic water inlet. Please check and clean the inlet.
+166	Hay algo enredado en las mopas. Por favor, límpialas.	Please clean the foreign objects tangled in the mop pad
+167	Si el error sigue, devuélveme a la base para cargar o contacta con el servicio técnico.	If the error persists, return the robot to the dock to charge or contact after-sales service.
+169	Mopas secas.	Mop pad drying complete
+170	Todos los botones están bloqueados. Mantén pulsados los botones de la base para desbloquearlos.	All the buttons are locked. Please press and hold the buttons on the base station to unlock
+171	Reconocimiento de objetos activado.	AI recognition function on
+172	Reconocimiento de objetos desactivado.	AI recognition function off
+173	Cambia el esterilizador de iones de plata.	Please replace the Silver Ion sterilizer
+177	Salgo de la base.	Leaving the base station
+178	Por favor, devuélveme a la base antes de empezar a limpiar.	Please return the robot to the station before cleaning.
+179	Mopas lavadas. Queda poca agua limpia. Rellena el depósito de agua limpia y vacía el de agua sucia.	Mop pad cleaned. The water in the clean water tank is insufficient. Please fill the clean water tank and empty the used water tank
+180	Vuelve a intentarlo más tarde.	Please try again later.
+181	No queda agua. Rellena el depósito de agua limpia.	Insufficient water. Please fill the clean water tank
+182	Mapa terminado. Vuelvo al punto de partida.	Map creation completed. Start to return to the starting point.
+183	Mapa terminado. Vuelvo a la base.	Map creation completed. Start to return to the dock.
+185	Mapa terminado. Vuelvo a la base.	Map creation completed. Start to return to the station.
+187	Tardaré entre cinco y diez minutos.	It will about 5 to 10 minutes
+188	Vuelvo a la base automáticamente.	Automatic docking engaged
+243	Empiezo a rellenar el agua.	Start adding water.
+334	Compruebo la tubería de agua de la base.	Start checking the station's water pipe.
+335	Autocomprobación terminada.	Self-check completed.
+336	La batería está demasiado baja. Cárgame del todo antes de usarme.	Battery too low. Please fully charge the robot before use.

@@ -618,6 +618,9 @@
       },
       "room_last_cleaned": {
         "name": "{room} last cleaned"
+      },
+      "voice_language": {
+        "name": "Voice language"
       }
     },
     "binary_sensor": {
@@ -857,6 +860,9 @@
       },
       "start_fast_mapping": {
         "name": "Fast mapping"
+      },
+      "test_speaker": {
+        "name": "Test speaker"
       }
     },
     "time": {
@@ -929,6 +935,21 @@
     },
     "valetudo_unsupported": {
       "message": "Valetudo on this robot doesn't offer {what}"
+    },
+    "voice_pack_source": {
+      "message": "Give a voice pack file, or its URL and MD5"
+    },
+    "voice_pack_file": {
+      "message": "No voice pack at {file} in Home Assistant's config folder"
+    },
+    "voice_pack_language": {
+      "message": "\"{language}\" isn't a language code, like ES"
+    },
+    "voice_pack_no_url": {
+      "message": "The robot can't reach Home Assistant: set its local network URL"
+    },
+    "voice_pack_failed": {
+      "message": "The robot couldn't install the voice pack: check that it can reach the URL and that the MD5 is right"
     }
   },
   "services": {
@@ -1177,6 +1198,28 @@
         "obstacle_ignored": {
           "name": "Ignored",
           "description": "On, the robot goes over it; off, it avoids it."
+        }
+      }
+    },
+    "vacuum_install_voice_pack": {
+      "name": "Install voice pack",
+      "description": "Has the robot download a voice pack and speak in its language. Give a .tar.gz in Home Assistant's config folder, or the URL of one and its MD5. Valetudo robots only.",
+      "fields": {
+        "language": {
+          "name": "Language",
+          "description": "The pack's language code, such as ES. The robot speaks in it once installed."
+        },
+        "file": {
+          "name": "File",
+          "description": "A pack in Home Assistant's config folder, such as dreame_vacuum_3d/voice_es.tar.gz. Home Assistant offers it to the robot for a few minutes and works out its MD5."
+        },
+        "url": {
+          "name": "URL",
+          "description": "Where the robot downloads the pack from, instead of a file."
+        },
+        "md5": {
+          "name": "MD5",
+          "description": "The pack's MD5, needed with a URL: the robot checks it."
         }
       }
     }

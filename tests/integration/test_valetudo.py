@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from http import HTTPStatus
 from ipaddress import ip_address
 import json
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -27,6 +30,7 @@ from custom_components.dreame_vacuum_3d.valetudo import (
     client as client_module,
     coordinator as coordinator_module,
     live_map as live_map_module,
+    voice as voice_module,
 )
 from custom_components.dreame_vacuum_3d.valetudo.client import ValetudoClient, ValetudoError, parse_sse
 from tests.valetudo.fake import BASE, HOST, SYSTEM_ID, attributes, mock_robot, sse, vmap
@@ -307,6 +311,9 @@ async def test_streams_push_state_and_maps(hass: HomeAssistant, aioclient_mock: 
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert hass.states.get("sensor.dreame_x10_state").state == "sweeping"
+    # The stream's state keeps the volume and language the poll read.
+    assert hass.states.get("number.dreame_x10_volume").state == "90"
+    assert hass.states.get("sensor.dreame_x10_voice_language").state == "en"
     assert entry.runtime_data.map.rooms["1"]["name"] == "Galley"
 
 
@@ -570,3 +577,124 @@ async def test_client(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) 
         async for _ in client.events("/z/sse"):
             pass
     await session.close()
+
+
+async def test_voice_entities(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    await _setup(hass, aioclient_mock)
+    assert hass.states.get("number.dreame_x10_volume").state == "90"
+    assert hass.states.get("sensor.dreame_x10_voice_language").state == "en"
+
+    aioclient_mock.put(f"{CAP}/SpeakerVolumeControlCapability", text="")
+    aioclient_mock.put(f"{CAP}/SpeakerTestCapability", text="")
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": "number.dreame_x10_volume", "value": 40}, blocking=True
+    )
+    assert hass.states.get("number.dreame_x10_volume").state == "40"
+    await hass.services.async_call("button", "press", {"entity_id": "button.dreame_x10_test_speaker"}, blocking=True)
+    assert _puts(aioclient_mock)[-2:] == [
+        ("/SpeakerVolumeControlCapability", {"action": "set_volume", "value": 40}),
+        ("/SpeakerTestCapability", {"action": "play_test_sound"}),
+    ]
+
+
+@pytest.fixture
+def quick_voice(monkeypatch):
+    monkeypatch.setattr(voice_module, "POLL", 0)
+    monkeypatch.setattr(voice_module, "WAIT", 0.5)
+
+
+async def test_install_voice_pack_from_url(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, quick_voice
+) -> None:
+    await _setup(hass, aioclient_mock)
+    aioclient_mock.clear_requests()
+    mock_robot(aioclient_mock, language="es")
+    aioclient_mock.put(f"{CAP}/VoicePackManagementCapability", text="")
+    vac = {"entity_id": "vacuum.dreame_x10"}
+    url, md5 = "http://192.0.2.1/voice_es.tar.gz", "27B90B9656E6AA62E2E721A013BF373C"
+    await hass.services.async_call(
+        DOMAIN, "vacuum_install_voice_pack", {**vac, "language": "es", "url": url, "md5": md5}, blocking=True
+    )
+    assert ("/VoicePackManagementCapability", {"action": "download", "url": url, "language": "ES", "hash": md5}) in (
+        _puts(aioclient_mock)
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.dreame_x10_voice_language").state == "es"
+
+    for data, match in (
+        ({"language": "es", "url": url}, "URL and MD5"),
+        ({"language": "es", "url": url, "md5": "nope"}, "URL and MD5"),
+        ({"language": "e s", "url": url, "md5": md5}, "isn't a language code"),
+        ({"language": "es", "file": "missing.tar.gz"}, "No voice pack at missing.tar.gz"),
+        ({"language": "es", "file": "/etc/hosts"}, "No voice pack at /etc/hosts"),
+    ):
+        with pytest.raises(HomeAssistantError, match=match):
+            await hass.services.async_call(DOMAIN, "vacuum_install_voice_pack", {**vac, **data}, blocking=True)
+
+    # The robot reports a failed download; or it hasn't finished in time (no error, the poll shows it later).
+    aioclient_mock.clear_requests()
+    mock_robot(aioclient_mock, voice_status="error")
+    aioclient_mock.put(f"{CAP}/VoicePackManagementCapability", text="")
+    with pytest.raises(HomeAssistantError, match="couldn't install the voice pack"):
+        await hass.services.async_call(
+            DOMAIN, "vacuum_install_voice_pack", {**vac, "language": "es", "url": url, "md5": md5}, blocking=True
+        )
+    aioclient_mock.clear_requests()
+    mock_robot(aioclient_mock, voice_status="downloading")
+    aioclient_mock.put(f"{CAP}/VoicePackManagementCapability", text="")
+    await hass.services.async_call(
+        DOMAIN, "vacuum_install_voice_pack", {**vac, "language": "es", "url": url, "md5": md5}, blocking=True
+    )
+
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    entry.runtime_data.coordinator.capabilities.discard("VoicePackManagementCapability")
+    with pytest.raises(HomeAssistantError, match="voice packs"):
+        await hass.services.async_call(
+            DOMAIN, "vacuum_install_voice_pack", {**vac, "language": "es", "url": url, "md5": md5}, blocking=True
+        )
+
+
+async def test_install_voice_pack_from_file(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_client_no_auth, quick_voice, monkeypatch
+) -> None:
+    await _setup(hass, aioclient_mock)
+    pack = b"\x1f\x8b fake pack"
+    folder = Path(hass.config.path(DOMAIN))
+    await hass.async_add_executor_job(lambda: folder.mkdir(exist_ok=True))
+    await hass.async_add_executor_job((folder / "voice_es.tar.gz").write_bytes, pack)
+    monkeypatch.setattr(hass.config, "api", SimpleNamespace(local_ip="192.0.2.5", port=8123, use_ssl=False))
+    aioclient_mock.clear_requests()
+    mock_robot(aioclient_mock, language="es")
+    aioclient_mock.put(f"{CAP}/VoicePackManagementCapability", text="")
+    await hass.services.async_call(
+        DOMAIN,
+        "vacuum_install_voice_pack",
+        {"entity_id": "vacuum.dreame_x10", "language": "ES", "file": f"{DOMAIN}/voice_es.tar.gz"},
+        blocking=True,
+    )
+    body = next(data for path, data in _puts(aioclient_mock) if path == "/VoicePackManagementCapability")
+    assert body["hash"] == hashlib.md5(pack, usedforsecurity=False).hexdigest()
+    assert body["url"].startswith(f"http://192.0.2.5:8123/api/{DOMAIN}/voice_pack/")
+
+    # The robot fetches it without a login; a wrong or expired token gets nothing.
+    client = await hass_client_no_auth()
+    path = body["url"].removeprefix("http://192.0.2.5:8123")
+    resp = await client.get(path)
+    assert resp.status == HTTPStatus.OK
+    assert await resp.read() == pack
+    assert (await client.get(f"/api/{DOMAIN}/voice_pack/nope")).status == HTTPStatus.NOT_FOUND
+    monkeypatch.setattr(voice_module.time, "monotonic", lambda: 1e12)
+    assert (await client.get(path)).status == HTTPStatus.NOT_FOUND
+
+
+async def test_voice_pack_url_without_local_address(hass: HomeAssistant, monkeypatch) -> None:
+    monkeypatch.setattr(hass.config, "api", None)
+    hass.config.internal_url = "http://ha.local:8123"
+    assert voice_module._base_url(hass) == "http://ha.local:8123"
+    hass.config.internal_url = None
+    with (
+        patch.object(voice_module, "get_url", side_effect=voice_module.NoURLAvailableError),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        voice_module._base_url(hass)
+    assert err.value.translation_key == "voice_pack_no_url"

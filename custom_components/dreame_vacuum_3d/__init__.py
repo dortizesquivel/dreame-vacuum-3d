@@ -50,6 +50,7 @@ from .protocol.miio import MiioClient
 from .protocol.miio_codec import MiioError
 from .protocol.miot import Send
 from .valetudo.stream import setup_view as setup_camera_view
+from .valetudo.voice import setup_view as setup_voice_pack_view
 from .websocket import async_register_websocket
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -100,6 +101,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[REFUSED] = set()
     async_register_websocket(hass)
     setup_camera_view(hass)
+    setup_voice_pack_view(hass)
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD), cache_headers=False)])
     # The content hash in the URL makes browsers fetch the card again after an update.
     digest = await hass.async_add_executor_job(_file_hash, CARD)
