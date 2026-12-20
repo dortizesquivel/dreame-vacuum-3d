@@ -9,6 +9,7 @@ import { FetchSource, Player } from 'jsmpeg';
 const DOMAIN = 'dreame_vacuum_3d';
 const RETRY_FIRST = 3;   // s before trying again after the stream ended or failed; doubles up to RETRY_MAX
 const RETRY_MAX = 30;
+const MARKS_MS = 100;   // the marks over the picture are drawn again this often while it plays
 
 /** What went wrong, from the relay's HTTP status: a key of the card's strings. */
 export function cameraError(error) {
@@ -27,16 +28,20 @@ export class LiveCamera {
    * @param {() => string} opts.entity the vacuum's entity id
    * @param {(key: string) => string} opts.t the card's strings
    * @param {(open: boolean) => void} [opts.onToggle] told when the panel opens or closes
+   * @param {(ctx: CanvasRenderingContext2D) => boolean} [opts.marks] draws what the robot knows over the picture
    * @param {(url: string, options: object) => {destroy(): void}} [opts.createPlayer] for tests
    */
-  constructor(host, { hass, entity, t, onToggle, createPlayer }) {
+  constructor(host, { hass, entity, t, onToggle, marks, createPlayer }) {
     this._hass = hass;
     this._entity = entity;
     this._t = t;
     this._onToggle = onToggle ?? (() => {});
     this._createPlayer = createPlayer ?? ((url, options) => new Player(url, { source: FetchSource, ...options }));
+    this._marks = marks ?? null;
     this.open = false;
     this.expanded = false;
+    this.showMarks = !!marks;
+    this._marksTimer = 0;
     this._onScreen = true;
     this._player = null;
     this._timer = 0;
@@ -48,19 +53,23 @@ export class LiveCamera {
     el.hidden = true;
     el.innerHTML = `
       <canvas width="640" height="480"></canvas>
+      <canvas class="cam-marks" width="640" height="480" aria-hidden="true"></canvas>
       <div class="cam-msg" role="status"></div>
       <div class="cam-bar">
         <span class="cam-live"></span>
+        <button type="button" data-cam="marks" aria-pressed="false"></button>
         <button type="button" data-cam="expand"></button>
         <button type="button" data-cam="close"></button>
       </div>`;
     host.append(el);
     this.el = el;
     this._canvas = el.querySelector('canvas');
+    this._marksCtx = el.querySelector('.cam-marks').getContext('2d');
     this._msg = el.querySelector('.cam-msg');
     this._live = el.querySelector('.cam-live');
     el.querySelector('[data-cam="close"]').addEventListener('click', () => this.toggle(false));
     el.querySelector('[data-cam="expand"]').addEventListener('click', () => this.setExpanded(!this.expanded));
+    el.querySelector('[data-cam="marks"]').addEventListener('click', () => this.setShowMarks(!this.showMarks));
     this._canvas.addEventListener('dblclick', () => this.setExpanded(!this.expanded));
     this._onVisibility = () => this._update();
     document.addEventListener('visibilitychange', this._onVisibility);
@@ -79,6 +88,13 @@ export class LiveCamera {
 
   setExpanded(expanded) {
     this.expanded = expanded;
+    this.render();
+  }
+
+  /** Whether the marks show over the picture. */
+  setShowMarks(on) {
+    this.showMarks = on && !!this._marks;
+    this._paintMarks();
     this.render();
   }
 
@@ -111,6 +127,12 @@ export class LiveCamera {
     const close = this.el.querySelector('[data-cam="close"]');
     close.textContent = '✕';
     close.setAttribute('aria-label', this._t('close'));
+    const marks = this.el.querySelector('[data-cam="marks"]');
+    marks.hidden = !this._marks;
+    marks.textContent = '◎';
+    marks.setAttribute('aria-pressed', String(this.showMarks));
+    marks.setAttribute('aria-label', this._t('cameraMarks'));
+    marks.title = this._t('cameraMarks');
     this._canvas.setAttribute('aria-label', this._t('camera'));
   }
 
@@ -167,6 +189,8 @@ export class LiveCamera {
         first = false;
         this._retry = RETRY_FIRST;
         this._setState('live');
+        clearInterval(this._marksTimer);
+        this._marksTimer = setInterval(() => this._paintMarks(), MARKS_MS);
       },
       onStreamStateChange: (status) => {
         if (run !== this._run) return;
@@ -189,7 +213,18 @@ export class LiveCamera {
     this._retry = Math.min(this._retry * 2, RETRY_MAX);
   }
 
+  /** The marks over the picture, while it plays and they're wanted; else none. */
+  _paintMarks() {
+    const ctx = this._marksCtx;
+    if (!this.showMarks || !this._player || this.el.dataset.state !== 'live' || !this._marks?.(ctx)) {
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    }
+  }
+
   _stopPlayer() {
+    clearInterval(this._marksTimer);
+    this._marksTimer = 0;
+    this._marksCtx.clearRect(0, 0, this._marksCtx.canvas.width, this._marksCtx.canvas.height);
     const player = this._player;
     this._player = null;
     try {
