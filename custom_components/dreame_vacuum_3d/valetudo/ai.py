@@ -573,14 +573,15 @@ class ValetudoAI:
         for unsub in self._timer_unsubs:
             unsub()
         self._timer_unsubs = []
-        if not self.task:
+        minutes = int(self._option(CONF_AI_LEAD, DEFAULT_AI_LEAD))
+        if not self.task or minutes <= 0:  # 0: no notice
             return
         try:
             timers = (await self._client.get("/timers") or {}).values()
         except (ValetudoError, AttributeError) as err:
             _LOGGER.debug("No timers: %s", err)
             return
-        lead = timedelta(minutes=int(self._option(CONF_AI_LEAD, DEFAULT_AI_LEAD)))
+        lead = timedelta(minutes=minutes)
         now = datetime.now(UTC)
         for timer in timers:
             when = next_run(timer, now + lead)

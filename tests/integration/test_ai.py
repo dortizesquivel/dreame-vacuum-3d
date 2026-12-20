@@ -563,6 +563,11 @@ async def test_a_notice_before_a_timer(
     assert created[0].data["title"] == "Before the robot cleans"
     assert "Zapatillas" in created[0].data["message"]
 
+    # A lead of 0: no notice.
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_LEAD: 0})
+    await ai._read_timers()
+    assert ai._timer_unsubs == []
+
     aioclient_mock.clear_requests()
     mock_robot(aioclient_mock)
     aioclient_mock.get(f"{BASE}/timers", exc=ClientError("down"))

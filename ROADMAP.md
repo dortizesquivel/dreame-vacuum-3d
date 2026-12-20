@@ -7,6 +7,7 @@ What the project plans to do over the next year, until the end of 2027, and what
 - **More models marked tested**: only the X10+ (`dreame.vacuum.p2114a`) is tested today. Others are added from the diagnostics their owners send, as [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-model-via-diagnostics) explains.
 - **Map-edit services**: merging and splitting rooms, under the same names as Tasshack's (renaming rooms, their own settings and order, the saved maps, and no-go zones and virtual walls on a Valetudo robot are done).
 - **Valetudo, next steps** ([docs/VALETUDO.md](docs/VALETUDO.md#improvements-this-makes-possible)): per-room "last cleaned" sensors from the local history.
+- **The rooms in 3D from the robot's camera**: its frames, where it was when it took them, and a depth model would give the walls' and the furniture's heights, so the card could draw the house without a model made by hand. The AI's frames ([docs/AI.md](docs/AI.md)) are the start of it.
 - **Upkeep**: keep up with Home Assistant, Xiaomi's cloud login and three.js releases, keep the dependencies current, and keep the OpenSSF Scorecard checks.
 
 ## Ideas, not decided

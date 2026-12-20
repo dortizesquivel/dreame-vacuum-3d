@@ -124,7 +124,7 @@
           "ai_task": "Leave empty to turn the AI off. The pictures go only to this AI task.",
           "ai_notify": "Notify services, such as mobile_app_your_phone. Without any, they're persistent notifications.",
           "ai_inventory": "A frame of the camera now and then while it cleans says what is where, under the furniture too; ask Assist where it saw something. The frames are kept 30 days.",
-          "ai_lead": "Minutes before each of Valetudo's timers."
+          "ai_lead": "Minutes before each of Valetudo's timers; 0 for never."
         }
       }
     }

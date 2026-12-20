@@ -124,7 +124,7 @@
           "ai_task": "Déjalo vacío para apagar la IA. Las fotos solo van a esta tarea de IA.",
           "ai_notify": "Servicios de notificación, como mobile_app_tu_movil. Sin ninguno, son notificaciones persistentes.",
           "ai_inventory": "Un fotograma de la cámara de vez en cuando mientras limpia dice qué hay y dónde, también debajo de los muebles; pregunta a Assist dónde vio algo. Los fotogramas se guardan 30 días.",
-          "ai_lead": "Minutos antes de cada programación de Valetudo."
+          "ai_lead": "Minutos antes de cada programación de Valetudo; 0 para nunca."
         }
       }
     }
