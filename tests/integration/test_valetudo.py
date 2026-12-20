@@ -42,6 +42,16 @@ def no_reconnect_wait(monkeypatch):
     monkeypatch.setattr(coordinator_module, "RECONNECT", 3600)
 
 
+@pytest.fixture(autouse=True)
+async def unload_after(hass: HomeAssistant):
+    """Unload what a test left loaded, so its streams stop before the test's end checks for lingering tasks."""
+    yield
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        if entry.state is ConfigEntryState.LOADED:
+            await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
 async def _setup(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, *, camera: bool = False, **kwargs: Any
 ) -> MockConfigEntry:
