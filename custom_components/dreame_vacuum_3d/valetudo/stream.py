@@ -59,7 +59,8 @@ class CameraView(HomeAssistantView):
                 timeout=aiohttp.ClientTimeout(total=None, sock_connect=15, sock_read=20),
             )
         except (aiohttp.ClientError, TimeoutError) as err:
-            raise web.HTTPBadGateway(text=f"Couldn't reach the robot's camera: {err}") from err
+            _LOGGER.debug("Couldn't reach the robot's camera: %s", err)
+            raise web.HTTPBadGateway(text="Couldn't reach the robot's camera") from err
         if upstream.status != 200:
             status = upstream.status
             upstream.release()
