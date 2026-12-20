@@ -140,7 +140,7 @@ Planned in order; each is its own pull request.
 5. **Obstacle photos** (done: a tap on an obstacle shows the photo the robot took of it; see Live camera).
 6. **Local cleaning history.** Valetudo keeps none: record each cleaning (start, duration, area, rooms, the path) in Home Assistant's storage when the robot goes from cleaning to docked, so the card's history, replays and coverage work as with the cloud.
 7. **Room edits**: merge and split rooms with services under Tasshack's names (renaming is done), mapped to `MapSegmentEditCapability`; then in the card.
-8. **Dock state badges** for the station (emptying, washing, drying) from `DockStatusStateAttribute`.
+8. **Dock state badges** (done: the state sensor reads `DockStatusStateAttribute`, so the robot gets the cloud's emptying, washing and drying badges at the dock).
 
 ## Not planned
 
