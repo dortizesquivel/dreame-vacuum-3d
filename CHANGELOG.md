@@ -2,6 +2,10 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.4.1 - 2026-12-20
+
+- fix(valetudo): turning the AI on reaches the card at once (#58) (2d1201b)
+
 ## v0.4.0 - 2026-12-20
 
 - feat(valetudo): an AI looks at the robot's pictures, and the card shows the room it leaves around obstacles (#57) (c9a4c5f)
