@@ -992,7 +992,7 @@ test('an obstacle: tap its tag to have the robot ignore it, and again to avoid i
 });
 
 test('the live camera opens in a corner, says why it has no picture, and closes', async ({ page }) => {
-  const errors = await open(page, '&camera');
+  const errors = await open(page, '&camera=none');
   const button = page.locator('dreame-vacuum-3d-card [data-camera]');
   await expect(button).toBeVisible();
   await button.click();
@@ -1008,6 +1008,22 @@ test('the live camera opens in a corner, says why it has no picture, and closes'
   await expect(cam).toBeHidden();
   await expect(button).toHaveAttribute('aria-pressed', 'false');
   expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
+});
+
+test('in the demo the camera shows the house from the robot', async ({ page }) => {
+  const errors = await open(page, '&camera&start');
+  await page.locator('dreame-vacuum-3d-card [data-camera]').click();
+  const cam = page.locator('dreame-vacuum-3d-card .cam');
+  await expect(cam).toHaveAttribute('data-state', 'live');
+  await expect(cam.locator('.cam-msg')).toBeHidden();
+  // Something drawn: the picture isn't one flat colour.
+  const colours = await cam.locator('canvas').evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
+    for (let i = 0; i < d.length; i += 4 * 97) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+    return seen.size;
+  });
+  expect(colours).toBeGreaterThan(20);
+  expect(errors).toEqual([]);
 });
 
 test('without camera: true there is no camera button', async ({ page }) => {
