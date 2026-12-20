@@ -157,6 +157,16 @@
         if (!t) throw new Error(`no obstacle at ${data.x}, ${data.y}`);
         t.ignored = data.obstacle_ignored;
       }
+      // As Valetudo does: each list given replaces that kind, and the map then carries them (zones as their corners).
+      else if (service === 'vacuum_set_restricted_zone') {
+        if (!map.restrictions) throw new Error('this robot has no no-go zones');
+        const corners = ([x0, y0, x1, y1]) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        sim.map.restrictions = map.restrictions = {
+          walls: data.walls ?? map.restrictions.walls,
+          no_go: data.zones ? data.zones.map(corners) : map.restrictions.no_go,
+          no_mop: data.no_mops ? data.no_mops.map(corners) : map.restrictions.no_mop,
+        };
+      }
       else if (domain === 'button' && service === 'press' && DOCK.some((k) => target.entity_id === `button.demo_${k}`)) { /* the dock's: nothing to show */ }
       else if (domain === 'vacuum' && service === 'start') sim.start(() => sim.clean(Object.keys(map.rooms).map(Number)));
       else if (domain === 'vacuum' && service === 'pause') sim.pause();
