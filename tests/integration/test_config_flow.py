@@ -56,7 +56,7 @@ OTHER_VACUUM = {
     "did": "2001",
     "name": "Other",
     "model": "xiaomi.vacuum.d109gl",
-    "localip": "192.168.1.60",
+    "localip": "192.168.1.40",
     "token": "ffeeddccbbaa99887766554433221100",
     "mac": "AA:BB:CC:00:00:03",
 }

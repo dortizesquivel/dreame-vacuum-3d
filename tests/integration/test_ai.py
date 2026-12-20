@@ -91,7 +91,6 @@ def answers(monkeypatch) -> dict[str, Any]:
 
 async def _setup(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, **options: Any) -> MockConfigEntry:
     mock_robot(aioclient_mock)
-    aioclient_mock.get(f"{BASE}/timers", json={})
     aioclient_mock.get(f"{CAP}/ObstacleImagesCapability/img/{PHOTO}", content=JPEG)
     aioclient_mock.put(f"{CAP}/CombinedVirtualRestrictionsCapability", text="")
     entry = MockConfigEntry(
@@ -553,7 +552,7 @@ async def test_a_notice_before_a_timer(
     entry = await _setup(hass, aioclient_mock, **{CONF_AI_LEAD: 30})
     ai = entry.runtime_data.ai
     await _until(lambda: PHOTO in ai.obstacles)
-    await ai._read_timers()
+    await ai.read_timers()
     # Only the one whose notice falls within the next half hour, until the timers are read again.
     assert [when for when, _ in scheduled][-1] == soon - timedelta(minutes=30)
     assert len(ai._timer_unsubs) == 1
@@ -565,16 +564,16 @@ async def test_a_notice_before_a_timer(
 
     # A lead of 0: no notice.
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_LEAD: 0})
-    await ai._read_timers()
+    await ai.read_timers()
     assert ai._timer_unsubs == []
 
     aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{BASE}/timers", exc=ClientError("down"))  # before the robot's own (none)
     mock_robot(aioclient_mock)
-    aioclient_mock.get(f"{BASE}/timers", exc=ClientError("down"))
-    await ai._read_timers()
+    await ai.read_timers()
     assert ai._timer_unsubs == []
     hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_TASK: None})
-    await ai._read_timers()
+    await ai.read_timers()
     assert ai._timer_unsubs == []
 
 
@@ -681,3 +680,23 @@ async def test_unloads_cleanly(hass: HomeAssistant, aioclient_mock: AiohttpClien
     await _robot(hass, entry, "cleaning")
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_turning_the_ai_on_tells_the_card_at_once(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    entry = await _setup(hass, aioclient_mock, **{CONF_AI_TASK: None})
+    live_map = entry.runtime_data.map
+    assert "ai" not in live_map.message
+    assert live_map.message["room_edits"] is True
+    sent: list[dict[str, Any]] = []
+    live_map._listeners.append(sent.append)
+    # The robot is docked and sends no new map: the options' change resends the last one.
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_TASK: TASK})
+    await hass.async_block_till_done()
+    assert sent[-1]["ai"] is True
+    assert sent[-1]["room_edits"] is True
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_TASK: None})
+    await hass.async_block_till_done()
+    assert "ai" not in sent[-1]
+    assert "rooms" in sent[-1]

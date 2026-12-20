@@ -9,7 +9,7 @@ This replaces the roadmap's "Not planned: other backends such as Valetudo". It s
 ## What the user does
 
 1. **Settings → Devices & services → Add integration → Dreame Vacuum 3D → Valetudo.**
-2. The robot's address (`192.168.1.34` or `aspiradora.example`), and Valetudo's user and password if its HTTP authentication is on.
+2. The robot's address (`192.168.1.20` or `vacuum.example`), and Valetudo's user and password if its HTTP authentication is on.
 3. The integration checks it's Valetudo on a Dreame (`GET /api/v2/robot` → `manufacturer`), and uses Valetudo's `systemId` as the entry's unique id.
 
 The card is configured the same way (`entity: vacuum.<name>`). It now also takes `camera: true` (see below).

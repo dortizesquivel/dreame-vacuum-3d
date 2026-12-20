@@ -4,7 +4,7 @@ The robot plays `<id>.ogg` (Ogg Vorbis, 16 kHz mono) for each event; a pack is a
 files with no folder. Install it with the `dreame_vacuum_3d.vacuum_install_voice_pack` service.
 
     pip install numpy soundfile soxr
-    python scripts/voice_pack/make_voice_pack.py --host 192.168.1.60 --port 10201 --voice my-voice \\
+    python scripts/voice_pack/make_voice_pack.py --host 192.168.1.40 --port 10201 --voice my-voice \\
         --sounds robot-audio-EN/ --out voice_es.tar.gz
 
 `--sounds` is a copy of the robot's own pack (`/audio/EN` on the robot): the startup and shutdown

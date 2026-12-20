@@ -63,7 +63,7 @@
           "password": "Contraseña"
         },
         "data_description": {
-          "host": "Una IP o un nombre, con puerto si hace falta, como 192.168.1.34 o robot.local:8080."
+          "host": "Una IP o un nombre, con puerto si hace falta, como 192.168.1.20 o robot.local:8080."
         }
       },
       "valetudo_reauth": {
