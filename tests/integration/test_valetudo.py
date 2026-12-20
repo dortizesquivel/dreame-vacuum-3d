@@ -72,6 +72,15 @@ async def _setup(
     return entry
 
 
+async def _until(check: Any) -> None:
+    """Wait (up to a second) for what a background task does, such as reading the map: setup doesn't wait for it."""
+    for _ in range(100):
+        if check():
+            return
+        await asyncio.sleep(0.01)
+    assert check()
+
+
 def _puts(aioclient_mock: AiohttpClientMocker) -> list[tuple[str, Any]]:
     return [
         (str(url).removeprefix(CAP), data)
@@ -479,7 +488,7 @@ async def test_streams_push_state_and_maps(hass: HomeAssistant, aioclient_mock: 
     # The stream's state keeps the volume and language the poll read.
     assert hass.states.get("number.dreame_x10_volume").state == "90"
     assert hass.states.get("sensor.dreame_x10_voice_language").state == "en"
-    assert entry.runtime_data.map.rooms["1"]["name"] == "Galley"
+    await _until(lambda: entry.runtime_data.map.rooms.get("1", {}).get("name") == "Galley")
 
 
 async def test_stream_errors_reconnect(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch) -> None:
@@ -532,6 +541,7 @@ async def test_poll_errors(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
 
 async def test_diagnostics(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     entry = await _setup(hass, aioclient_mock)
+    await _until(lambda: entry.runtime_data.map.rooms)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["backend"] == "valetudo"
     assert diag["map"]["rooms"] == 2

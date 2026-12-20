@@ -6,7 +6,7 @@ import base64
 import contextlib
 import zlib
 
-from hypothesis import given, strategies as st
+from hypothesis import HealthCheck, given, settings as hypothesis_settings, strategies as st
 import pytest
 
 from custom_components.dreame_vacuum_3d.device import map as dmap
@@ -137,6 +137,11 @@ _JSON = st.recursive(
 )
 
 
+# No time limit per example: on a busy CI runner one can take longer than hypothesis's 200 ms and fail the run.
+RELAXED = hypothesis_settings(deadline=None, suppress_health_check=[HealthCheck.too_slow])
+
+
+@RELAXED
 @given(
     st.dictionaries(
         st.sampled_from(
@@ -157,6 +162,7 @@ def test_any_data_with_a_frame_is_a_frame_or_a_map_error(data: dict) -> None:
         dmap.active_rooms(f)
 
 
+@RELAXED
 @given(st.binary(max_size=400))
 def test_any_bytes_decode_or_raise_map_error(blob: bytes) -> None:
     for raw in (blob, base64.b64encode(zlib.compress(blob))):

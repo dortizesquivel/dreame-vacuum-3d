@@ -217,13 +217,32 @@ async def test_file_url_fallback_is_per_model(session, cloud):
     ]
 
 
-@pytest.mark.parametrize(
-    "reply",
-    [{"code": 0, "result": None}, {"code": 0, "result": {"url": ""}}, {"code": -8, "message": "not supported"}],
-)
+@pytest.mark.parametrize("reply", [{"code": 0, "result": None}, {"code": 0, "result": {"url": ""}}])
 async def test_file_url_missing(session, cloud, reply):
     session.api("home/getfileurl", reply)
 
+    assert await cloud.file_url(OBJECT) is None
+
+
+async def test_file_url_from_interim_when_not_served(session, cloud):
+    """The X10+'s map copies only come from get_interim_file_url: getfileurl answers -8."""
+    session.api("home/getfileurl", {"code": -8, "message": "not supported"})
+    session.api("v2/home/get_interim_file_url", {"code": 0, "result": {"url": FILE_URL}})
+
+    assert await cloud.file_url(OBJECT, model="dreame.vacuum.p2114a") == FILE_URL
+    assert await cloud.file_url(OBJECT, model="dreame.vacuum.p2114a") == FILE_URL  # straight there from then on
+    assert [p for p, _ in session.api_calls] == [
+        "home/getfileurl",
+        "v2/home/get_interim_file_url",
+        "v2/home/get_interim_file_url",
+    ]
+
+
+async def test_interim_file_url_not_served(session, cloud):
+    session.api("home/getfileurl", {"code": -8, "message": "not supported"})
+    session.api("v2/home/get_interim_file_url", {"code": -8, "message": "not supported"})
+
+    assert await cloud.interim_file_url(OBJECT) is None
     assert await cloud.file_url(OBJECT) is None
 
 
