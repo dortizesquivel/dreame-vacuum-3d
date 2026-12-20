@@ -10,11 +10,11 @@
 [![License: MIT](https://img.shields.io/github/license/dortizesquivel/dreame-vacuum-3d)](LICENSE)
 [![Home Assistant 2026.10+](https://img.shields.io/badge/Home%20Assistant-2026.10%2B-blue.svg)](https://www.home-assistant.io/)
 
-A Home Assistant integration for Dreame robot vacuums: local miIO control, Xiaomi cloud login for maps and fallback, Tasshack-compatible cleaning services, a capability table per model, and a 3D card that draws the robot moving through a 3D model of your house.
+A Home Assistant integration for Dreame robot vacuums: local miIO control, Xiaomi cloud login for maps and fallback, or [Valetudo](#valetudo) on a rooted robot with no cloud at all, Tasshack-compatible cleaning services, a capability table per model, and a 3D card that draws the robot moving through a 3D model of your house, with the robot's live camera beside it.
 
 [![The card, animated, twice side by side: on the left the camera swings around a textured 3D living room and then follows the robot as it vacuums and mops, leaving the floor wet; on the right the same room as a hologram switches from 3D to the plan view while the robot vacuums the dust away](docs/images/demo.gif)](https://dortizesquivel.github.io/dreame-vacuum-3d/)
 
-**[Try the live demo](https://dortizesquivel.github.io/dreame-vacuum-3d/)** on the project's page: the card with a simulated robot, in an example living room or a six-room flat.
+**[Try the live demo](https://dortizesquivel.github.io/dreame-vacuum-3d/)** on the project's page: the card with a simulated robot, in an example living room or a six-room flat ([with the camera](https://dortizesquivel.github.io/dreame-vacuum-3d/?camera&start)).
 
 **Contents:** [Requirements](#requirements) · [Installation](#installation) · [Configuration](#configuration) · [The 3D card](#the-3d-card) · [Models](#models) · [Services](#services) · [Events](#events) · [Options](#options) · [Development](#development) · [Credits](#credits) · [License](#license)
 
@@ -63,6 +63,17 @@ A robot rooted with [Valetudo](https://valetudo.cloud) no longer talks to Xiaomi
 - The map comes from Valetudo as it changes (Server-Sent Events, every couple of seconds while cleaning), with the rooms, the path, the zones and what the robot found.
 - The card's buttons, settings and dock actions work the same; going to a point needs a robot whose Valetudo offers it. There is no cleaning history yet: Valetudo keeps none (planned).
 - **The robot's camera, live, on the card.** Turn on camera streaming in Valetudo (Robot settings → Misc → Camera), turn on **Live camera in the card** in the integration's options, and add `camera: true` to the card: a camera button opens the picture in a corner of the map (double-tap or ⤢ to enlarge). Home Assistant relays it from the robot to people who may see the vacuum; it streams only while the picture is open and on screen. Turning Valetudo's camera off deletes its program on the robot, so the integration never does it.
+
+  ![The card in the demo's living room while the robot vacuums: the 3D room with the robot, its path and the sock and cable it found, and in the bottom-right corner the camera panel, marked Live, showing the room from the robot's height](docs/images/camera.png)
+
+  *In the demo the picture is the 3D house seen from where the robot's camera sits; on a robot it is the camera's video.*
+
+  ```yaml
+  type: custom:dreame-vacuum-3d-card
+  entity: vacuum.robot
+  camera: true
+  ```
+
 - Keep using Valetudo's own MQTT entities if you like: the two sets live side by side.
 
 How it works, and what comes next: [docs/VALETUDO.md](docs/VALETUDO.md).
@@ -107,7 +118,7 @@ Without a model, the card draws the robot's own map:
 
 ![A six-room flat drawn from the robot's map: the living room vacuumed and mopped, the hall vacuumed, the kitchen being mopped](docs/images/flat.png)
 
-To run the demo locally: `cd card && npm install && npm run build && npm run demo`, then open <http://127.0.0.1:8792/card/demo/> (`?house=flat` for the flat). Its houses are in `card/demo/houses/`, made by `node demo/make-houses.mjs`; `?house=PATH/` loads another folder with a `map.json` (a map from Tasshack's integration) and a `config.json` like theirs.
+To run the demo locally: `cd card && npm install && npm run build && npm run demo`, then open <http://127.0.0.1:8792/card/demo/> (`?house=flat` for the flat). Its houses are in `card/demo/houses/`, made by `node demo/make-houses.mjs`; `?camera` adds the camera button, its picture the house from the robot's eye; `?house=PATH/` loads another folder with a `map.json` (a map from Tasshack's integration) and a `config.json` like theirs.
 
 ## Models
 

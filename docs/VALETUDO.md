@@ -96,7 +96,7 @@ Planned in order; each is its own pull request.
 1. **The backend and the live camera** (this document): the card works on a Valetudo robot, with the camera next to it.
 2. **Local cleaning history.** Valetudo keeps none: record each cleaning (start, duration, area, rooms, the path) in Home Assistant's storage when the robot goes from cleaning to docked, so the card's history, replays and coverage work as with the cloud.
 3. **Obstacle photos.** With the cloud they would mean uploading floor-level photos to Xiaomi (so not planned); with Valetudo they stay on the robot. Tapping an obstacle in the card shows its photo (`ObstacleImagesCapability/img/<id>`, through the same kind of relay as the camera).
-4. **The camera's field of view in 3D**: while the live panel is open, a faint cone from the robot's front shows where the camera looks.
+4. **What the robot knows, drawn over the video.** The robot's pose and the obstacles, rooms, no-go zones and path are in Valetudo's map, and the camera sits at a known height and angle on the robot's front: projected through the camera's lens, they become labels and outlines over the picture (the sock it found, a no-go zone's edge on the floor, the room's name, the path ahead). In 3D, while the panel is open, a faint cone from the robot's front shows where the camera looks.
 5. **No-go zones, no-mop zones and virtual walls** drawn on the 3D floor (Valetudo sends them with the map).
 6. **Room edits through the existing services** (`rename_segment`, merge, split) mapped to `MapSegmentRenameCapability` and `MapSegmentEditCapability`.
 7. **Dock state badges** for the station (emptying, washing, drying) from `DockStatusStateAttribute`.
