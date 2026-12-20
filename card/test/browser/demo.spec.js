@@ -1124,3 +1124,75 @@ test('no-go zones, no-mop zones and virtual walls are drawn, over the video too,
   expect(await drawn()).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('editing them in the card: draw a zone and a wall, delete one by tapping it, undo, and save them all', async ({ page }) => {
+  const errors = await open(page, '&house=flat&view=plan');
+  const card = page.locator('dreame-vacuum-3d-card');
+  const button = card.locator('[data-restrict]');
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.locator('.panel .kinds button')).toHaveText(['No-go zone', 'No-mop zone', 'Virtual wall']);
+  await expect(card.locator('.panel .msg')).toContainText('1 no-go, 1 no-mop, 1 walls');
+  await expect(card.locator('.panel .clean')).toBeHidden();   // nothing changed yet
+
+  // A drag in the middle of the floor draws a no-go zone (the kind picked first).
+  const box = await card.locator('canvas').boundingBox();
+  const drag = async (dx, dy, ex = 40, ey = 30) => {
+    const cx = box.x + box.width / 2 + dx, cy = box.y + box.height / 2 + dy;
+    await page.mouse.move(cx - ex, cy - ey);
+    await page.mouse.down();
+    await page.mouse.move(cx + ex, cy + ey, { steps: 6 });
+    await page.mouse.up();
+  };
+  await drag(0, 0);
+  await expect(card.locator('.panel .msg')).toContainText('2 no-go, 1 no-mop, 1 walls');
+  await expect(card.locator('.panel .clean')).toHaveText('Save to the robot');
+
+  // A wall: a drag draws a line from where it starts to where it ends.
+  await card.locator('.panel .kinds button[data-kind="wall"]').click();
+  await expect(card.locator('.panel .kinds button[data-kind="wall"]')).toHaveAttribute('aria-pressed', 'true');
+  await drag(-150, 60, 60, 0);
+  await expect(card.locator('.panel .msg')).toContainText('2 no-go, 1 no-mop, 2 walls');
+  const wall = await page.evaluate(() => window.demo.card._restrict.draft.walls.at(-1));
+  expect(Math.abs(wall[2] - wall[0])).toBeGreaterThan(Math.abs(wall[3] - wall[1]));   // drawn across: a line, not a box
+
+  // A tap on the no-go zone just drawn picks it; Delete takes it off; Undo puts it back.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(card.locator('.panel .msg')).toHaveText('No-go zone picked');
+  await card.locator('.panel .second').click();
+  await expect(card.locator('.panel .msg')).toContainText('1 no-go, 1 no-mop, 2 walls');
+  await card.locator('.panel .undo').click();
+  await expect(card.locator('.panel .msg')).toContainText('2 no-go, 1 no-mop, 2 walls');
+  // What the scene draws while editing is the draft: two of each face and edge per zone and wall.
+  expect(await page.evaluate(() => window.demo.card._scene.restrictGroup.children.length)).toBe(2 * 5);
+
+  // Save: one call with all of them; the map then has them.
+  await card.locator('.panel .clean').click();
+  await expect(card.locator('.panel .msg')).toHaveText('Saved: the robot keeps to them now');
+  const call = await page.evaluate(() => window.demo.calls.at(-1));
+  expect(call.service).toBe('vacuum_set_restricted_zone');
+  expect(call.data.zones).toHaveLength(2);
+  expect(call.data.no_mops).toHaveLength(1);
+  expect(call.data.walls).toHaveLength(2);
+  expect(await page.evaluate(() => window.demo.card._map.restrictions.walls.length)).toBe(2);
+
+  // Close: the map's own restrictions again, and the floor turns again.
+  await card.locator('.panel .cancel').click();
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  expect(await page.evaluate(() => [window.demo.card._scene.restrictMode, window.demo.card._scene.restrictDraft])).toEqual([null, null]);
+  expect(errors).toEqual([]);
+});
+
+test('Cancel drops what was drawn, and a robot without them has no button', async ({ page }) => {
+  await open(page, '&house=flat&view=plan');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await card.locator('[data-restrict]').click();
+  await page.evaluate(() => window.demo.card._addRestriction('no_mop', [0, 0, 1000, 1000]));
+  await expect(card.locator('.panel .msg')).toContainText('1 no-go, 2 no-mop, 1 walls');
+  await card.locator('.panel .cancel').click();
+  expect(await page.evaluate(() => window.demo.card._map.restrictions.no_mop.length)).toBe(1);
+  expect(await page.evaluate(() => window.demo.calls.filter((c) => c.service === 'vacuum_set_restricted_zone'))).toEqual([]);
+  await open(page, '&house=flat&restrictions=0');
+  await expect(card.locator('[data-restrict]')).toBeHidden();
+});
