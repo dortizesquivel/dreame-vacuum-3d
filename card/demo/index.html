@@ -224,34 +224,13 @@
   document.getElementById('speed').textContent = `×${speed}`;
   if (q.has('start')) go();
 
-  // The camera panel's picture in the demo: the 3D house drawn from the robot's front, 8 cm off the floor, where a real
-  // robot's camera is, in place of the video a robot on Valetudo streams. Drawn in the card's own renderer between its
-  // frames, then the card's view is drawn back.
+  // The camera panel's picture in the demo: the 3D house seen from where a real robot's camera is (its front, 9 cm off
+  // the floor), in place of the video a robot on Valetudo streams; the card's marks go over it as over the video.
   const robotEye = (url, { canvas, onVideoDecode }) => {
     const ctx = canvas.getContext('2d');
-    let eye = null, timer = 0;
-    const draw = () => {
-      const s = card._scene;
-      if (!s?.robot.visible) return;
-      const { renderer, robot, camera } = s;
-      eye ??= Object.assign(camera.clone(), { fov: 62, near: 0.02 });
-      const w = renderer.domElement.width, h = renderer.domElement.height;
-      eye.aspect = w / h;
-      eye.updateProjectionMatrix();
-      const ahead = (d) => robot.position.clone().add({ x: Math.sin(robot.rotation.y) * d, y: 0.08, z: Math.cos(robot.rotation.y) * d });
-      eye.position.copy(ahead(0.19));
-      eye.lookAt(ahead(2).setY(robot.position.y + 0.02));
-      const hidden = [s.labelGroup, s.overlayGroup, s.stuckGroup].filter((g) => g?.visible);
-      hidden.forEach((g) => { g.visible = false; });
-      renderer.render(s.scene, eye);
-      // The middle of the picture, at the camera's 4:3.
-      const sw = Math.min(w, (h * 4) / 3), sh = (sw * 3) / 4;
-      ctx.drawImage(renderer.domElement, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
-      hidden.forEach((g) => { g.visible = true; });
-      renderer.render(s.scene, camera);
-      onVideoDecode?.();
-    };
-    timer = setInterval(draw, 1000 / 15);   // the robot's camera sends 15 frames a second
+    const timer = setInterval(() => {
+      if (card._scene?.drawEye(ctx, { ...card._config.camera, picture: true })) onVideoDecode?.();
+    }, 1000 / 15);   // the robot's camera sends 15 frames a second
     return { destroy() { clearInterval(timer); } };
   };
   if (card._camera && q.get('camera') !== 'none') card._camera._createPlayer = robotEye;

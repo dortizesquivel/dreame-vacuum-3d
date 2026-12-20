@@ -29,6 +29,13 @@ const MIN_ZONE = 300;           // mm: a zone narrower than this on a side was a
 const TURN = 0.2;               // of the way to its new heading the robot turns each frame, when it follows its path
 const BRUSH_SPIN = 14;          // rad/s of the side brushes while the robot vacuums
 const MOP_SPIN = 6;             // rad/s of the mop pads while it mops
+// The robot's camera, for the marks drawn over its video: how wide it sees (degrees across the picture), how high it is
+// over the floor (m) and how far down it looks (degrees; an X10+'s looks 8° up), at the robot's front. Lined up on an
+// X10+ by drawing the map's walls over its video at the dock; the card's camera options can change them.
+export const EYE = { fov: 100, height: 0.09, tilt: -8 };
+const EYE_LABELS = 5;           // m: obstacles farther than this from the camera get no name over the picture
+const EYE_OCCLUSION_MS = 300;
+const EYE_NAME_HEIGHT = 0.08;   // m over the floor an obstacle's name points at, in the camera's picture   // how often a name checks whether a wall hides its obstacle
 // Room tints without a model: categorical, mixed into the card's background so they work on light and dark themes.
 const ROOM_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#c84fb4', '#d6a72a', '#4fb6c8', '#7a5fd6', '#d65f5f', '#5f9e3a', '#8a8a8a'];
 const ease = (s) => (s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2);
@@ -490,6 +497,7 @@ export class VacuumScene {
         const box = new Mesh(new BoxGeometry(f.width / 1000, h, f.height / 1000), mat);
         box.position.set(X, floor + h / 2, Z);
         box.rotation.y = this.xf.heading(f.angle) - Math.PI / 2;   // its width along the map's x turned by angle
+        box.userData.solid = true;   // hides marks behind it in the camera's picture, and isn't one
         this.thingGroup.add(box);
       }
     }
@@ -705,6 +713,122 @@ export class VacuumScene {
       this.tween = { t0: performance.now(), dur: 800, pos: target.clone().add(offset), target, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
     }
     this.dirty = true;
+  }
+
+  /** While the camera's picture shows, a faint wedge in front of the robot: what its camera sees. */
+  setEyeCone(on, fov = EYE.fov) {
+    const cone = this.robot.userData.cone;
+    if (on && cone.userData.fov !== fov) {
+      cone.geometry.dispose();
+      const a = (Math.min(170, Math.max(10, fov)) * Math.PI) / 180;
+      cone.geometry = new CircleGeometry(1.2, 32, -Math.PI / 2 - a / 2, a);   // rotated flat: -π/2 is the robot's front
+      cone.userData.fov = fov;
+    }
+    cone.material.color.set(this.theme?.accent ?? '#03a9f4');
+    cone.visible = on;
+    this.dirty = true;
+  }
+
+  /**
+   * What the robot's camera sees of the card's marks (obstacles and their names, the path, zones, where it got stuck),
+   * drawn into `ctx`, a canvas over its video at the video's shape. The walls and the model hide what is behind them;
+   * with `walls` they are drawn too, faint, to line the marks up with the picture. With `picture` it draws the whole
+   * house as the camera would see it, and no names (the demo's stand-in for the video). False when there is no robot.
+   */
+  drawEye(ctx, { fov = EYE.fov, height = EYE.height, tilt = EYE.tilt, walls = false, picture = false } = {}) {
+    const out = ctx.canvas;
+    ctx.clearRect(0, 0, out.width, out.height);
+    const r = this.renderer, gl = r.domElement, w = gl.width, h = gl.height;
+    if (!this.robot.visible || !this.xf || !w || !h) return false;
+    // The renderer draws its whole canvas: the picture is the middle of it, at the picture's shape.
+    const aspect = out.width / out.height, sw = Math.min(w, h * aspect), sh = sw / aspect;
+    const half = Math.atan(Math.tan((fov * Math.PI) / 360) / aspect);   // half the picture's height, as an angle
+    const eye = this._eye ??= new PerspectiveCamera(60, 1, 0.03, 40);
+    eye.fov = (2 * Math.atan((Math.tan(half) * h) / sh) * 180) / Math.PI;
+    eye.aspect = w / h;
+    eye.updateProjectionMatrix();
+    const p = this.robot.position, fx = Math.sin(this.robot.rotation.y), fz = Math.cos(this.robot.rotation.y);
+    eye.position.set(p.x + fx * ROBOT_R, p.y + height, p.z + fz * ROBOT_R);
+    eye.lookAt(eye.position.x + fx, eye.position.y - Math.tan((tilt * Math.PI) / 180), eye.position.z + fz);
+
+    if (picture) {
+      const hide = [this.robot, this.labelGroup].filter((o) => o.visible);
+      hide.forEach((o) => { o.visible = false; });
+      r.render(this.scene, eye);
+      hide.forEach((o) => { o.visible = true; });
+      ctx.drawImage(gl, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, out.width, out.height);
+      r.render(this.scene, this.camera);
+      return true;
+    }
+    const was = new Map(this.scene.children.map((o) => [o, o.visible]));
+    const only = (list) => this.scene.children.forEach((o) => { o.visible = was.get(o) && (o.isLight || list.includes(o)); });
+    const solid = this.thingGroup.children.filter((o) => o.userData.solid && o.visible);   // furniture: hides, isn't a mark
+    const autoClear = r.autoClear;
+    r.autoClear = false;
+    r.clear();
+    // The walls and the model first, only into the depth buffer (pushed back a little, so marks on the floor win).
+    only([this.mapGroup, this.modelGroup]);
+    this.scene.overrideMaterial = walls ? null : (this._eyeDepth ??= new MeshBasicMaterial({
+      colorWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2,
+    }));
+    r.render(this.scene, eye);
+    this.scene.overrideMaterial = null;
+    only([this.thingGroup, this.zoneGroup, this.stuckGroup, this.path].filter(Boolean));
+    solid.forEach((o) => { o.visible = false; });
+    r.render(this.scene, eye);
+    solid.forEach((o) => { o.visible = true; });
+    was.forEach((v, o) => { o.visible = v; });
+    r.autoClear = autoClear;
+    ctx.save();
+    if (walls) ctx.globalAlpha = 0.6;
+    ctx.drawImage(gl, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, out.width, out.height);
+    ctx.restore();
+    // The card's own view back, before the page shows the canvas.
+    r.render(this.scene, this.camera);
+    this._eyeNames(ctx, eye, (v) => [(((v.x + 1) / 2) * w - (w - sw) / 2) * (out.width / sw), (((1 - v.y) / 2) * h - (h - sh) / 2) * (out.height / sh)]);
+    return true;
+  }
+
+  /** The obstacles' names over the picture, above each one the camera sees and no wall hides. */
+  _eyeNames(ctx, eye, toPicture) {
+    const out = ctx.canvas, v = new Vector3(), k = out.width / 640, now = performance.now();
+    const blockers = [this.mapGroup, this.modelGroup].filter((g) => g.visible);
+    const ray = this._eyeRay ??= new Raycaster();
+    ctx.save();
+    ctx.font = `600 ${Math.round(24 * k)}px system-ui, -apple-system, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const at = new Vector3();
+    for (const tag of this.thingGroup.children) {
+      if (!tag.isCSS2DObject) continue;
+      // Just over the obstacle: the 3D view's tag floats higher, which from the floor would be the ceiling.
+      at.copy(tag.position).setY(this.xf.floor + EYE_NAME_HEIGHT);
+      const d = at.distanceTo(eye.position);
+      v.copy(at).project(eye);
+      if (d > EYE_LABELS || v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;   // only those in the picture
+      // Whether a wall hides it changes only as the robot moves: checked now and then.
+      const seen = tag.userData.eyeSeen;
+      if (!seen || now - seen.at > EYE_OCCLUSION_MS) {
+        ray.set(eye.position, at.clone().sub(eye.position).normalize());
+        ray.far = d - 0.15;
+        tag.userData.eyeSeen = { at: now, hidden: blockers.length > 0 && ray.intersectObjects(blockers, true).length > 0 };
+      }
+      if (tag.userData.eyeSeen.hidden) continue;
+      const text = tag.element.textContent, warn = tag.element.dataset.warn === 'true';
+      const tw = ctx.measureText(text).width + 26 * k, th = 36 * k;
+      let [x, y] = toPicture(v);
+      x = Math.min(out.width - tw / 2, Math.max(tw / 2, x));   // kept inside the picture
+      y = Math.min(out.height - th / 2, Math.max(th / 2 + 44 * k, y - th));   // above it, under the panel's buttons
+      ctx.globalAlpha = tag.element.dataset.ignored === 'true' ? 0.55 : 0.92;
+      ctx.fillStyle = warn ? (this.theme?.error ?? '#db4437') : (this.theme?.warning ?? '#ffa600');
+      ctx.beginPath();
+      ctx.roundRect(x - tw / 2, y - th / 2, tw, th, th / 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fff';
+      ctx.fillText(text, x, y + k);
+    }
+    ctx.restore();
   }
 
   zoom(factor) {
@@ -1003,8 +1127,13 @@ function makeRobot() {
     m.visible = false;
     return m;
   });
-  g.add(body, lidar, mark, ring, ghost, ...brushes, ...mops);
-  g.userData = { body, mark, ring, ghost, brushes, mops, cleaning: false };
+  // What its camera sees, while the card shows the camera's picture (VacuumScene.setEyeCone).
+  const cone = new Mesh(new CircleGeometry(1.2, 2), new MeshBasicMaterial({ color: '#03a9f4', transparent: true, opacity: 0.16, depthWrite: false, side: DoubleSide }));
+  cone.rotation.x = -Math.PI / 2;
+  cone.position.set(0, LIFT * 2.5, ROBOT_R * 0.6);
+  cone.visible = false;
+  g.add(body, lidar, mark, ring, ghost, cone, ...brushes, ...mops);
+  g.userData = { body, mark, ring, ghost, cone, brushes, mops, cleaning: false };
   return g;
 }
 
