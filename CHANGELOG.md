@@ -2,6 +2,11 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.3.0 - 2026-12-20
+
+- feat(valetudo): the robot's voice in your language, its volume and a speaker test (#49) (1fe61b5)
+- feat(card): what the robot knows, drawn over its camera's picture (#48) (6f5349c)
+
 ## v0.2.0 - 2026-12-20
 
 - feat: Valetudo backend, the robot's live camera in the card, and map editing from Home Assistant (#47) (79be2eb)
