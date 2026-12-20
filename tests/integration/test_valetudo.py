@@ -450,6 +450,11 @@ async def test_poll_errors(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
 
 async def test_diagnostics(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     entry = await _setup(hass, aioclient_mock)
+    # The map is read in a background task, which setup doesn't wait for: wait for its rooms.
+    for _ in range(100):
+        if entry.runtime_data.map.rooms:
+            break
+        await asyncio.sleep(0.01)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["backend"] == "valetudo"
     assert diag["map"]["rooms"] == 2
