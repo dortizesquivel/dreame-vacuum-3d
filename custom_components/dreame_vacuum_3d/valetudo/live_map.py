@@ -44,6 +44,11 @@ class ValetudoLiveMap:
         """The current rooms by id, as the card gets them."""
         return self._last.rooms_part["rooms"] if self._last else {}
 
+    def listen(self, cb: Listener) -> Callable[[], None]:
+        """Call cb with each message the cards get; returns the function that stops it."""
+        self._listeners.append(cb)
+        return lambda: self._listeners.remove(cb)
+
     def start(self) -> Callable[[], None]:
         """Read the map now and follow its stream; returns the function that stops it."""
         task = self._hass.async_create_background_task(self._run(), "dreame_vacuum_3d valetudo map")

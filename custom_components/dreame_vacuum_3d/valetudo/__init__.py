@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 
 from ..const import DOMAIN
 from ..live_map import MAP_LISTENERS
@@ -63,7 +64,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     listeners = hass.data[MAP_LISTENERS].setdefault(entry.entry_id, [])
     live_map = ValetudoLiveMap(hass, client, listeners, lambda: coordinator.data.presets.get("operation_mode"))
-    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, ValetudoHistory())
+    history = ValetudoHistory(hass, coordinator, client, lambda: live_map.message, history_store(hass, entry))
+    await history.async_load()
+    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history)
 
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
@@ -76,9 +79,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(live_map.start())
+    entry.async_on_unload(history.start())
+    entry.async_on_unload(live_map.listen(history.on_map))
     entry.async_create_background_task(hass, coordinator.run_events(), "dreame_vacuum_3d valetudo state")
     entry.async_on_unload(coordinator.stop)
     return True
+
+
+def history_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
+    """Where the cleanings are kept; the cloud backend's history is in a file of the same name."""
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.history")
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

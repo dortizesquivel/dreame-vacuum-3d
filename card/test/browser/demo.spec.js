@@ -623,12 +623,24 @@ test('at phone width the header keeps its buttons in the card, the status shorte
   }
 });
 
+/** A locator's box once it has stopped moving (two frames apart, the same). */
+async function steadyBox(locator) {
+  let last = null;
+  for (;;) {
+    const b = await locator.boundingBox();
+    if (last && b && ['x', 'y', 'width', 'height'].every((k) => b[k] === last[k])) return b;
+    last = b;
+    await locator.page().waitForTimeout(50);
+  }
+}
+
 test('a click in the settings sheet counts though the robot sends an update in the middle of it', async ({ page }) => {
   await open(page);
   const card = page.locator('dreame-vacuum-3d-card');
   await card.locator('[data-settings]').click();
   const strong = card.locator('.opts [data-key="suction_level"] [data-option="strong"]');
-  const b = await strong.boundingBox();
+  await strong.scrollIntoViewIfNeeded();   // it opens at the window's foot: a press past the edge goes nowhere
+  const b = await steadyBox(strong);   // the sheet slides in: press where the button ends up
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
   await page.mouse.down();
   await page.evaluate(() => window.demo.send());   // a state update between the press and the release
