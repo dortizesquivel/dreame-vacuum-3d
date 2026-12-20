@@ -19,7 +19,7 @@ from .coordinator import ValetudoCoordinator
 from .history import ValetudoHistory
 from .live_map import ValetudoLiveMap
 
-PLATFORMS: list[str] = ["vacuum", "sensor", "binary_sensor", "select", "button"]
+PLATFORMS: list[str] = ["vacuum", "sensor", "binary_sensor", "select", "button", "number"]
 PRESETS = {
     "fan_speed": "FanSpeedControlCapability",
     "water_grade": "WaterUsageControlCapability",

@@ -367,3 +367,31 @@ vacuum_set_obstacle_ignore:
       required: true
       selector:
         boolean:
+
+vacuum_install_voice_pack:
+  target:
+    entity:
+      integration: dreame_vacuum_3d
+      domain: vacuum
+  fields:
+    language:
+      example: "ES"
+      required: true
+      selector:
+        text:
+    file:
+      example: "dreame_vacuum_3d/voice_es.tar.gz"
+      required: false
+      selector:
+        text:
+    url:
+      example: "http://192.168.1.10:8000/voice_es.tar.gz"
+      required: false
+      selector:
+        text:
+          type: url
+    md5:
+      example: "27b90b9656e6aa62e2e721a013bf373c"
+      required: false
+      selector:
+        text:
