@@ -399,6 +399,7 @@ async def test_history_records_cleanings(
         entry.runtime_data.map,
         entry.runtime_data.history,
     )
+    await _until(lambda: live_map.message)  # the first map, read in the background, mustn't land after the test's
     changes: list[int] = []
     history.listen(lambda: changes.append(len(history.cleanings)))
 
