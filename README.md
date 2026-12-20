@@ -169,10 +169,13 @@ Entity services under domain `dreame_vacuum_3d` (names match Tasshack for Node-R
 | `vacuum_backup_map` | Save a copy of a map in the cloud |
 | `vacuum_restore_map` | Put back copy `recovery_map_index` of a map (1 is the newest) |
 | `vacuum_set_obstacle_ignore` | Have the robot go over an obstacle it found at `x`, `y`, or avoid it again |
+| `vacuum_set_restricted_zone` | Valetudo: its virtual `walls`, no-go `zones` and `no_mops` zones, each `[x0, y0, x1, y1]` in mm |
+| `vacuum_merge_segments` | Valetudo: join two rooms that touch (`segments: [3, 4]`); the first keeps its number and name |
+| `vacuum_split_segments` | Valetudo: split a room (`segment`) in two along a `line` `[x0, y0, x1, y1]` in mm, from wall to wall |
 
 Without `suction_level` or `water_volume`, the cleaning services use the robot's current settings, as the app does. The map edits wait for the robot to finish what it is doing: it saves the map at the end of a task.
 
-Restricted zones, and merging and splitting rooms, are planned for a later phase.
+Through Xiaomi's cloud, restricted zones and merging and splitting rooms stay with the Xiaomi Home app: those services say they aren't supported.
 
 ## Events
 

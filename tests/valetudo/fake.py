@@ -25,6 +25,7 @@ CAPABILITIES = [
     "VoicePackManagementCapability",
     "CombinedVirtualRestrictionsCapability",
     "ObstacleImagesCapability",
+    "MapSegmentEditCapability",
 ]
 PRESETS = {
     "FanSpeedControlCapability": ["low", "medium", "high", "max"],

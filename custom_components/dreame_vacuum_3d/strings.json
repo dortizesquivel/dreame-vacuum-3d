@@ -1240,6 +1240,30 @@
           "description": "Rectangles the robot doesn't mop, each [x0, y0, x1, y1]; it still vacuums them."
         }
       }
+    },
+    "vacuum_merge_segments": {
+      "name": "Merge rooms",
+      "description": "Joins two rooms that touch into one; the first keeps its number and name. Valetudo robots only.",
+      "fields": {
+        "segments": {
+          "name": "Rooms",
+          "description": "The two rooms' numbers, [first, second]."
+        }
+      }
+    },
+    "vacuum_split_segments": {
+      "name": "Split a room",
+      "description": "Splits a room in two along a line drawn across it, in the map's millimetres (the card's coordinates). Valetudo robots only.",
+      "fields": {
+        "segment": {
+          "name": "Room",
+          "description": "The room's number."
+        },
+        "line": {
+          "name": "Line",
+          "description": "[x0, y0, x1, y1], from wall to wall across the room."
+        }
+      }
     }
   }
 }
