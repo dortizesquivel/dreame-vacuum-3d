@@ -2,6 +2,13 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.2.0 - 2026-12-20
+
+- feat: Valetudo backend, the robot's live camera in the card, and map editing from Home Assistant (#47) (79be2eb)
+- chore(deps): bump the npm group in /card with 4 updates (#44) (b9b2407)
+- chore(deps): bump the pip group with 2 updates (#45) (abcc19f)
+- chore(deps): bump the actions group with 5 updates (#46) (31bff22)
+
 ## v0.1.16 - 2026-11-23
 
 - feat: clean several rooms or zones at once, carpet sensitivity and tight mopping (b360b55)
