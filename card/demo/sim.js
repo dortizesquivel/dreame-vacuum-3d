@@ -44,6 +44,17 @@ export class Sim {
     for (const t of this.hidden) for (let i = 0; t.cells && i + 2 < t.cells.length; i += 3) {
       this.id.fill(WALL, t.cells[i + 1] * width + t.cells[i], t.cells[i + 1] * width + t.cells[i] + t.cells[i + 2]);
     }
+    // It keeps out of the no-go zones and doesn't cross the virtual walls: on its grid they are walls.
+    const block = ([x, y]) => { if (x >= 0 && y >= 0 && x < width && y < height) this.id[y * width + x] = WALL; };
+    for (const zone of map.restrictions?.no_go ?? []) {
+      const [a, b] = [this.toCell([Math.min(...zone.map((p) => p[0])), Math.min(...zone.map((p) => p[1]))]),
+        this.toCell([Math.max(...zone.map((p) => p[0])), Math.max(...zone.map((p) => p[1]))])];
+      for (let y = a[1]; y <= b[1]; y++) for (let x = a[0]; x <= b[0]; x++) block([x, y]);
+    }
+    for (const [x0, y0, x1, y1] of map.restrictions?.walls ?? []) {
+      const steps = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (size / 2));
+      for (let i = 0; i <= steps; i++) block(this.toCell([x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps]));
+    }
     // Cells the robot's centre may use: a room's floor at least CLEARANCE cells from a wall or the unknown.
     this.free = new Uint8Array(width * height);
     for (let y = 0; y < height; y++) {

@@ -20,6 +20,8 @@ Y0 = 32772  # y_mm = Y0 - y_v·10  (6554·10 - 32768)
 
 # The operation mode preset → the path stroke mode the card draws.
 STROKE_MODE = {"vacuum": "vacuum", "mop": "mop", "vacuum_and_mop": "both"}
+# Valetudo's restricted zone entities → the card's names for them.
+RESTRICTED = {"no_go_area": "no_go", "no_mop_area": "no_mop"}
 _CONFIDENCE = re.compile(r"\s*\((\d+)\s*%\)\s*$")
 
 
@@ -112,7 +114,13 @@ def convert(vmap: dict[str, Any], operation_mode: str | None = None) -> Converte
         }
 
     meta = vmap.get("metaData") or {}
-    rooms_part = {"map_id": int(meta.get("vendorMapId") or 1), "grid": grid, "cells": cells, "rooms": rooms}
+    rooms_part = {
+        "map_id": int(meta.get("vendorMapId") or 1),
+        "grid": grid,
+        "cells": cells,
+        "rooms": rooms,
+        "restrictions": restrictions(entities),
+    }
 
     mode = STROKE_MODE.get(operation_mode or "", "vacuum")
     path = []
@@ -142,6 +150,20 @@ def convert(vmap: dict[str, Any], operation_mode: str | None = None) -> Converte
         "new_cells": [],
     }
     return Converted(rooms_part, pose_part, segment_at)
+
+
+def restrictions(entities: list[dict[str, Any]]) -> dict[str, list[list[Any]]]:
+    """The virtual walls ([x0, y0, x1, y1]) and the no-go and no-mop zones (their corners, [[x, y], …])."""
+    out: dict[str, list[list[Any]]] = {"walls": [], "no_go": [], "no_mop": []}
+    for e in entities:
+        pts = e.get("points") or []
+        xy = [list(point(pts[i], pts[i + 1])) for i in range(0, len(pts) - 1, 2)]
+        kind = e.get("type")
+        if kind == "virtual_wall" and len(xy) == 2:
+            out["walls"].append(xy[0] + xy[1])
+        elif kind in RESTRICTED and len(xy) >= 3:
+            out[RESTRICTED[kind]].append(xy)
+    return out
 
 
 def _pose(entities: list[dict[str, Any]], kind: str) -> tuple[int, int, int] | None:
@@ -212,3 +234,14 @@ def path_update(old: list[dict[str, Any]] | None, new: list[dict[str, Any]]) -> 
 def to_valetudo(x: float, y: float) -> dict[str, int]:
     """A robot point (mm, y up) as a Valetudo command coordinate (cm, y down)."""
     return {"x": round((x + X0) / 10), "y": 6554 - round((y + X0) / 10)}
+
+
+def rect_points(x0: float, y0: float, x1: float, y1: float) -> dict[str, dict[str, int]]:
+    """A rectangle (robot mm, any two opposite corners) as Valetudo's four corners, clockwise from top left."""
+    a, c = to_valetudo(min(x0, x1), max(y0, y1)), to_valetudo(max(x0, x1), min(y0, y1))
+    return {"pA": a, "pB": {"x": c["x"], "y": a["y"]}, "pC": c, "pD": {"x": a["x"], "y": c["y"]}}
+
+
+def line_points(x0: float, y0: float, x1: float, y1: float) -> dict[str, dict[str, int]]:
+    """A line (robot mm) as Valetudo's two ends."""
+    return {"pA": to_valetudo(x0, y0), "pB": to_valetudo(x1, y1)}

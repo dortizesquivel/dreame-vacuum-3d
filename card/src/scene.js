@@ -25,6 +25,8 @@ const MIN_GLIDE = 250;
 const MAX_LAG = 2000;           // ms: a batch's poses play back within this, so the robot drawn isn't far behind the real one
 const BATCH_MS = 500;           // poses less than this apart came in the same batch
 const MAX_QUEUE = 8;
+const FENCE = 0.2;              // m: how tall a virtual wall is drawn
+const NO_MOP = '#b44dff';       // no-mop zones, purple as Valetudo draws them (no-go zones take the theme's error red)
 const MIN_ZONE = 300;           // mm: a zone narrower than this on a side was a tap, not a drag
 const TURN = 0.2;               // of the way to its new heading the robot turns each frame, when it follows its path
 const BRUSH_SPIN = 14;          // rad/s of the side brushes while the robot vacuums
@@ -121,7 +123,9 @@ export class VacuumScene {
     this.overlayGroup = new Group();    // rooms being cleaned or picked
     this.thingGroup = new Group();      // obstacles, furniture and what the lidar newly sees
     this.stuckGroup = new Group();      // where the robot got stuck in this task
+    this.restrictGroup = new Group();   // the no-go and no-mop zones and the virtual walls the robot keeps to
     this.thingSig = '';
+    this.restrictSig = '';
     this.lang = 'en';
     this.labelGroup = new Group();
     this.robot = makeRobot();
@@ -132,7 +136,7 @@ export class VacuumScene {
     this.badge.position.y = 0.4;
     this.badge.visible = false;
     this.robot.add(this.badge);
-    this.scene.add(this.modelGroup, this.mapGroup, this.effects.group, this.overlayGroup, this.thingGroup, this.stuckGroup, this.labelGroup, this.robot);
+    this.scene.add(this.modelGroup, this.mapGroup, this.effects.group, this.overlayGroup, this.restrictGroup, this.thingGroup, this.stuckGroup, this.labelGroup, this.robot);
     this.path = null;
 
     this.model = null;
@@ -216,7 +220,7 @@ export class VacuumScene {
     this.robot.userData.ring.material.color.set(theme.accent);
     this.robot.userData.ghost.material.color.set(theme.accent);
     this.effects.setTheme(theme);
-    this.mapSig = this.overlaySig = this.thingSig = '';
+    this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = '';
     this._holoTheme();
     if (this.map) this.setMap(this.map);
     this.dirty = true;
@@ -263,7 +267,7 @@ export class VacuumScene {
 
   _modelChanged() {
     this.xf = null;
-    this.mapSig = this.overlaySig = this.thingSig = '';
+    this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = '';
     if (this.map) this.setMap(this.map);
     this.dirty = true;
   }
@@ -271,7 +275,7 @@ export class VacuumScene {
   /**
    * map: { grid: { left, top, size, width, height }, cells: { id: [x, y, n, …] }, rooms: { id: { name, x, y } },
    *        robot: [x, y, angle], dock: [x, y, angle], path: [{ mode, points: [[x, y], …] }], room, active: [id],
-   *        zones: [[x0, y0, x1, y1], …] }
+   *        zones: [[x0, y0, x1, y1], …], restrictions: see _buildRestrictions }
    */
   setMap(map) {
     this.map = map;
@@ -279,7 +283,7 @@ export class VacuumScene {
     const dockSig = map.dock.join();
     if (!this.xf || this.xf.dockSig !== dockSig) {
       this.xf = { ...robotToModel(map.dock, this.model), dockSig };
-      this.mapSig = this.overlaySig = this.thingSig = '';
+      this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = '';
       this._buildStuck();
       // The poses so far are in the old frame, nothing to glide from: _setPose places a robot that doesn't show.
       this.queue = [];
@@ -296,6 +300,11 @@ export class VacuumScene {
       this.overlaySig = overlay;
       this._buildOverlay();
     }
+    const restrict = JSON.stringify(map.restrictions ?? null);
+    if (restrict !== this.restrictSig) {
+      this.restrictSig = restrict;
+      this._buildRestrictions();
+    }
     const things = JSON.stringify([map.obstacles, map.furniture, map.new_cells, this.lang]);
     if (things !== this.thingSig) {
       this.thingSig = things;
@@ -307,6 +316,40 @@ export class VacuumScene {
     this._revealPath();
     for (const l of this.labelGroup.children) l.element.dataset.current = String(l.userData.id === map.room);
     if (!this.framed) this.setView(this.view, true);
+    this.dirty = true;
+  }
+
+  /**
+   * map.restrictions: { walls: [[x0, y0, x1, y1], …], no_go: [[[x, y], …], …], no_mop: [[[x, y], …], …] } (map mm).
+   * No-go zones are drawn red and no-mop zones purple, as Valetudo draws them; a virtual wall is a low red fence.
+   */
+  _buildRestrictions() {
+    clearGroup(this.restrictGroup);
+    const r = this.map?.restrictions;
+    if (!r || !this.xf || !this.theme) return;
+    const y = this.xf.floor + LIFT * 2;
+    const at = ([x, yy], h = y) => { const [X, Z] = this.xf.point(x, yy); return V(X, h, Z); };
+    const fill = (color, opacity) => new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: DoubleSide });
+    const add = (tris, lines, color, opacity, kind) => {
+      const face = new Mesh(new BufferGeometry().setFromPoints(tris), fill(color, opacity));
+      const edge = new LineSegments(new BufferGeometry().setFromPoints(lines), new LineBasicMaterial({ color }));
+      face.userData.restriction = edge.userData.restriction = kind;
+      this.restrictGroup.add(face, edge);
+    };
+    const area = (corners, color, kind) => {
+      if (!Array.isArray(corners) || corners.length < 3) return;
+      const c = corners.map((p) => at(p));
+      const tris = [];
+      for (let i = 1; i + 1 < c.length; i++) tris.push(c[0], c[i], c[i + 1]);
+      add(tris, c.flatMap((p, i) => [p, c[(i + 1) % c.length]]), color, 0.22, kind);
+    };
+    for (const z of r.no_go ?? []) area(z, this.theme.error, 'no_go');
+    for (const z of r.no_mop ?? []) area(z, NO_MOP, 'no_mop');
+    for (const w of r.walls ?? []) {
+      if (!Array.isArray(w) || w.length !== 4) continue;
+      const a = at([w[0], w[1]]), b = at([w[2], w[3]]), a2 = at([w[0], w[1]], y + FENCE), b2 = at([w[2], w[3]], y + FENCE);
+      add([a, b, b2, a, b2, a2], [a, b, a2, b2, a, a2, b, b2], this.theme.error, 0.35, 'wall');
+    }
     this.dirty = true;
   }
 
@@ -730,7 +773,8 @@ export class VacuumScene {
   }
 
   /**
-   * What the robot's camera sees of the card's marks (obstacles and their names, the path, zones, where it got stuck),
+   * What the robot's camera sees of the card's marks (obstacles and their names, the path, zones, no-go zones and
+   * virtual walls, where it got stuck),
    * drawn into `ctx`, a canvas over its video at the video's shape. The walls and the model hide what is behind them;
    * with `walls` they are drawn too, faint, to line the marks up with the picture. With `picture` it draws the whole
    * house as the camera would see it, and no names (the demo's stand-in for the video). False when there is no robot.
@@ -773,7 +817,7 @@ export class VacuumScene {
     }));
     r.render(this.scene, eye);
     this.scene.overrideMaterial = null;
-    only([this.thingGroup, this.zoneGroup, this.stuckGroup, this.path].filter(Boolean));
+    only([this.restrictGroup, this.thingGroup, this.zoneGroup, this.stuckGroup, this.path].filter(Boolean));
     solid.forEach((o) => { o.visible = false; });
     r.render(this.scene, eye);
     solid.forEach((o) => { o.visible = true; });

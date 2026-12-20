@@ -1222,6 +1222,24 @@
           "description": "El MD5 del paquete, necesario con una URL: el robot lo comprueba."
         }
       }
+    },
+    "vacuum_set_restricted_zone": {
+      "name": "Poner zonas prohibidas y paredes virtuales",
+      "description": "Cambia las paredes virtuales, las zonas prohibidas o las zonas sin fregar del robot, en milímetros del mapa (las coordenadas de la tarjeta). Cada lista que se da sustituye a las de ese tipo, la que no se da se queda como está, y [] las quita todas. Solo robots con Valetudo.",
+      "fields": {
+        "walls": {
+          "name": "Paredes virtuales",
+          "description": "Líneas que el robot no cruza, cada una [x0, y0, x1, y1]."
+        },
+        "zones": {
+          "name": "Zonas prohibidas",
+          "description": "Rectángulos en los que el robot no entra, cada uno [x0, y0, x1, y1] (dos esquinas opuestas)."
+        },
+        "no_mops": {
+          "name": "Zonas sin fregar",
+          "description": "Rectángulos que el robot no friega, cada uno [x0, y0, x1, y1]; sí los aspira."
+        }
+      }
     }
   }
 }

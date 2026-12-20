@@ -7,8 +7,11 @@ import pytest
 from custom_components.dreame_vacuum_3d.valetudo.convert import (
     angle,
     convert,
+    line_points,
     path_update,
     point,
+    rect_points,
+    restrictions,
     to_valetudo,
 )
 from tests.valetudo.fake import vmap
@@ -59,6 +62,30 @@ def test_whole_map() -> None:
         }
     ]
     assert pose["furniture"] == [] and pose["new_cells"] == []
+
+
+def test_restrictions() -> None:
+    r = convert(vmap()).rooms_part["restrictions"]
+    assert r["walls"] == [[*point(600, 500), *point(600, 550)]]
+    assert r["no_go"] == [[list(point(x, y)) for x, y in ((500, 500), (520, 500), (520, 510), (500, 510))]]
+    assert len(r["no_mop"]) == 1 and r["no_mop"][0][0] == list(point(520, 500))
+    # Too few points, or a kind the card doesn't draw: left out.
+    assert restrictions(
+        [
+            {"type": "virtual_wall", "points": [1, 2]},
+            {"type": "no_go_area", "points": [1, 2, 3, 4]},
+            {"type": "carpet", "points": [1, 2, 3, 4, 5, 6]},
+            {"type": "no_mop_area"},
+        ]
+    ) == {"walls": [], "no_go": [], "no_mop": []}
+
+
+def test_rectangles_and_lines_to_valetudo() -> None:
+    # Any two opposite corners give the same rectangle, clockwise from Valetudo's top left (y down).
+    a = rect_points(*point(500, 510), *point(520, 500))
+    assert a == rect_points(*point(520, 500), *point(500, 510))
+    assert [(p["x"], p["y"]) for p in a.values()] == [(500, 500), (520, 500), (520, 510), (500, 510)]
+    assert line_points(*point(600, 500), *point(600, 550)) == {"pA": {"x": 600, "y": 500}, "pB": {"x": 600, "y": 550}}
 
 
 def test_odd_maps() -> None:
