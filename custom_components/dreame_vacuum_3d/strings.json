@@ -1222,6 +1222,24 @@
           "description": "The pack's MD5, needed with a URL: the robot checks it."
         }
       }
+    },
+    "vacuum_set_restricted_zone": {
+      "name": "Set no-go zones and virtual walls",
+      "description": "Replaces the robot's virtual walls, no-go zones or no-mop zones, in the map's millimetres (the card's coordinates). Each list given replaces the robot's of that kind, one left out stays as it is, and [] removes them all. Valetudo robots only.",
+      "fields": {
+        "walls": {
+          "name": "Virtual walls",
+          "description": "Lines the robot doesn't cross, each [x0, y0, x1, y1]."
+        },
+        "zones": {
+          "name": "No-go zones",
+          "description": "Rectangles the robot doesn't enter, each [x0, y0, x1, y1] (two opposite corners)."
+        },
+        "no_mops": {
+          "name": "No-mop zones",
+          "description": "Rectangles the robot doesn't mop, each [x0, y0, x1, y1]; it still vacuums them."
+        }
+      }
     }
   }
 }

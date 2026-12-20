@@ -178,6 +178,24 @@ async def test_dock_action_the_robot_lacks(hass: HomeAssistant) -> None:
     assert miio.calls == []
 
 
+@pytest.mark.parametrize(
+    ("service", "data"),
+    [
+        ("vacuum_set_restricted_zone", {"zones": [[0, 0, 1000, 1000]]}),
+        ("vacuum_install_voice_pack", {"language": "ES", "url": "http://example.com/es.tar.gz"}),
+    ],
+)
+async def test_valetudo_only_services(hass: HomeAssistant, service: str, data: dict[str, Any]) -> None:
+    _entry, miio = await setup_fixture_entry(hass)
+    miio.calls.clear()
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN, service, {ATTR_ENTITY_ID: _vacuum_entity_id(hass), **data}, blocking=True
+        )
+    assert err.value.translation_key == "not_supported"
+    assert miio.calls == []
+
+
 async def test_invalid_service_data_rejected(hass: HomeAssistant) -> None:
     _entry, _miio = await setup_fixture_entry(hass)
     entity_id = _vacuum_entity_id(hass)

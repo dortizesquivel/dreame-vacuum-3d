@@ -85,6 +85,7 @@ A robot rooted with [Valetudo](https://valetudo.cloud) no longer talks to Xiaomi
     url: https://github.com/dortizesquivel/dreame-voice-pack-es/raw/main/voice_es.tar.gz
     md5: 8c3a8b5b12c2648c20fd91b7aa75d0c7
   ```
+- **No-go zones, no-mop zones and virtual walls** on the floor, in 3D and over the camera's picture, and the `vacuum_set_restricted_zone` service to set them (see [docs/VALETUDO.md](docs/VALETUDO.md#no-go-zones-and-virtual-walls)).
 - Keep using Valetudo's own MQTT entities if you like: the two sets live side by side.
 
 How it works, and what comes next: [docs/VALETUDO.md](docs/VALETUDO.md).

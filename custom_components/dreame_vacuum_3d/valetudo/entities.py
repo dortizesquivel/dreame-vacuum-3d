@@ -27,11 +27,12 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from ..const import DOMAIN
 from .client import ValetudoError
-from .convert import to_valetudo
+from .convert import line_points, rect_points, to_valetudo
 from .coordinator import ValetudoCoordinator
 from .voice import install as install_voice_pack
 
 CAP = "/robot/capabilities/"
+RESTRICTIONS = "CombinedVirtualRestrictionsCapability"
 SPOT_HALF = 750  # mm: a spot clean is a 1.5 m square around the point, like the robot's own spot clean
 
 # Valetudo preset ↔ the cloud backend's option names (so the card's labels and translations apply).
@@ -255,19 +256,7 @@ class ValetudoVacuum(ValetudoEntity, StateVacuumEntity):
     async def _zones(self, zones: list[list[int]], repeats: Any) -> None:
         if "ZoneCleaningCapability" not in self.coordinator.capabilities:
             raise unsupported("zone cleaning")
-        body = []
-        for x0, y0, x1, y1 in zones:
-            a, c = to_valetudo(min(x0, x1), max(y0, y1)), to_valetudo(max(x0, x1), min(y0, y1))
-            body.append(
-                {
-                    "points": {
-                        "pA": a,
-                        "pB": {"x": c["x"], "y": a["y"]},
-                        "pC": c,
-                        "pD": {"x": a["x"], "y": c["y"]},
-                    }
-                }
-            )
+        body = [{"points": rect_points(*z)} for z in zones]
         await self.client.put(
             f"{CAP}ZoneCleaningCapability", {"action": "clean", "zones": body, "iterations": _iterations(repeats)}
         )
@@ -295,6 +284,30 @@ class ValetudoVacuum(ValetudoEntity, StateVacuumEntity):
             f"{CAP}MapSegmentRenameCapability",
             {"action": "rename_segment", "segment_id": str(segment_id), "name": segment_name},
         )
+
+    @command
+    async def async_set_restricted_zone(
+        self,
+        walls: list[list[int]] | None = None,
+        zones: list[list[int]] | None = None,
+        no_mops: list[list[int]] | None = None,
+    ) -> None:
+        """Each list given replaces the robot's of that kind; one left out stays as it is."""
+        if RESTRICTIONS not in self.coordinator.capabilities:
+            raise unsupported("no-go zones and virtual walls")
+        now: dict[str, Any] = {"virtualWalls": [], "restrictedZones": []}
+        if walls is None or zones is None or no_mops is None:
+            now = await self.client.get(f"{CAP}{RESTRICTIONS}")
+        kept = {"regular": zones is None, "mop": no_mops is None}
+        body = {
+            "virtualWalls": (
+                [{"points": line_points(*w)} for w in walls] if walls is not None else now.get("virtualWalls", [])
+            ),
+            "restrictedZones": [z for z in now.get("restrictedZones", []) if kept.get(z.get("type"), False)]
+            + [{"points": rect_points(*z), "type": "regular"} for z in zones or []]
+            + [{"points": rect_points(*z), "type": "mop"} for z in no_mops or []],
+        }
+        await self.client.put(f"{CAP}{RESTRICTIONS}", body)
 
     @command
     async def async_install_voice_pack(
