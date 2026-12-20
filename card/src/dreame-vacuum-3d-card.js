@@ -1,4 +1,5 @@
 import { LiveCamera } from './camera.js';
+import { margins } from './margins.js';
 import { appendPath, normalizeModel, roomAt, routineRooms } from './model.js';
 import { EYE, VacuumScene, rectCorners } from './scene.js';
 import { readTheme } from './theme.js';
@@ -66,6 +67,9 @@ const STRINGS = {
     zone: 'Draw zones to clean', drawZone: 'Drag on the floor to draw a zone; draw more to clean them all', zoneSize: 'Zone of {w} × {h} m',
     cleanZone: 'Clean the zone', theZone: 'the zone', zones: '{n} zones: {sizes}', cleanZones: 'Clean {n} zones', theZones: '{n} zones',
     photoOf: 'The robot\'s photo of the {thing}',
+    cameraMargins: 'The room it left around obstacles', passedAt: 'It went by {cm} cm from it.',
+    aiLooking: 'Looking at the photo…', aiPickUp: 'to pick up', aiPetWaste: 'a pet\'s mess', aiGoOver: 'it can go over it',
+    aiSeenHere: 'Seen here {when}', aiUnder: 'under furniture', aiFrameOf: 'What the robot saw in {room}',
     restrict: 'No-go zones and virtual walls', no_go: 'No-go zone', no_mop: 'No-mop zone', wall: 'Virtual wall',
     drawRestrict: 'Drag on the floor to draw a {kind}; tap one to delete it',
     restrictCount: '{no_go} no-go, {no_mop} no-mop, {walls} walls', restrictPicked: '{kind} picked',
@@ -105,6 +109,9 @@ const STRINGS = {
     zone: 'Dibujar zonas para limpiar', drawZone: 'Arrastra sobre el suelo para dibujar una zona; dibuja más para limpiarlas todas', zoneSize: 'Zona de {w} × {h} m',
     cleanZone: 'Limpiar la zona', theZone: 'la zona', zones: '{n} zonas: {sizes}', cleanZones: 'Limpiar {n} zonas', theZones: '{n} zonas',
     photoOf: 'La foto que hizo el robot: {thing}',
+    cameraMargins: 'El espacio que deja alrededor de los obstáculos', passedAt: 'Pasó a {cm} cm.',
+    aiLooking: 'Mirando la foto…', aiPickUp: 'para recoger', aiPetWaste: 'caca de mascota', aiGoOver: 'puede pasar por encima',
+    aiSeenHere: 'Visto aquí {when}', aiUnder: 'bajo un mueble', aiFrameOf: 'Lo que vio el robot en {room}',
     restrict: 'Zonas prohibidas y paredes virtuales', no_go: 'Zona prohibida', no_mop: 'Zona sin fregar', wall: 'Pared virtual',
     drawRestrict: 'Arrastra en el suelo para dibujar: {kind}; toca una para borrarla',
     restrictCount: '{no_go} prohibidas, {no_mop} sin fregar, {walls} paredes', restrictPicked: '{kind} seleccionada',
@@ -190,6 +197,9 @@ const STYLE = `
     background: color-mix(in srgb, var(--warning-color, #ffa600) 85%, white); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
   .thing[data-warn="true"] { color: #fff; background: var(--error-color, #db4437); }
   .thing[data-ignored="true"] { opacity: .55; text-decoration: line-through; }
+  /* How close the robot went (camera.margins): under the obstacle's own tag, in the ring's colour. */
+  .thing.margin { margin-top: 24px; padding: 1px 7px; color: var(--primary-color); background: var(--card-background-color, #fff);
+    border: 1.5px solid currentColor; box-shadow: none; pointer-events: none; }
   .badge[data-warn="false"] { color: var(--primary-text-color); background: color-mix(in srgb, var(--dv-surface) 92%, transparent); }
   .status { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px;
     text-align: center; font-size: 14px; line-height: 1.4; color: var(--secondary-text-color);
@@ -261,6 +271,12 @@ const STYLE = `
     border: 0; border-radius: 999px; padding: 0 16px; min-height: 40px; transition: background-color .15s, color .15s, transform .15s var(--dv-ease); }
   .panel button:hover { background: var(--dv-fill); }
   .panel .photo { width: 100%; max-height: 260px; object-fit: contain; border-radius: 12px; background: #000; }
+  .panel .ai { display: grid; gap: 6px; font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
+  .panel .ai b { color: var(--primary-text-color); font-weight: 500; }
+  .panel .ai .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .panel .ai .chip { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--dv-fill); color: var(--primary-text-color); }
+  .panel .ai .chip[data-warn="true"] { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); }
+  .panel .ai ul { margin: 0; padding-left: 18px; }
   .panel .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
   .panel .kinds button { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--dv-fill); }
   .panel .kinds button::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--kind); }
@@ -379,12 +395,12 @@ const STYLE = `
 /**
  * The card's `camera`: false, or the robot's camera for its picture and the marks over it. true takes an X10+'s; an
  * object can say how wide it sees (`fov`, degrees across), how high it is (`height`, m), how far down it looks (`tilt`,
- * degrees), and whether the marks show at first (`marks`).
+ * degrees), whether the marks show at first (`marks`), and the room it left around obstacles (`margins`, off at first).
  */
 function cameraConfig(cam) {
   if (cam === false) return false;
   if (cam !== true && (typeof cam !== 'object' || cam === null || Array.isArray(cam))) {
-    throw new Error('"camera" must be true, false, or the camera\'s options: { fov, height, tilt, marks }');
+    throw new Error('"camera" must be true, false, or the camera\'s options: { fov, height, tilt, marks, margins }');
   }
   const o = cam === true ? {} : cam;
   const num = (key, min, max) => {
@@ -392,8 +408,12 @@ function cameraConfig(cam) {
     if (typeof v !== 'number' || !(v >= min && v <= max)) throw new Error(`"camera.${key}" must be a number from ${min} to ${max}`);
     return v;
   };
-  if (o.marks != null && typeof o.marks !== 'boolean') throw new Error('"camera.marks" must be true or false');
-  return { fov: num('fov', 20, 170), height: num('height', 0, 0.5), tilt: num('tilt', -60, 60), marks: o.marks !== false };
+  for (const key of ['marks', 'margins']) {
+    if (o[key] != null && typeof o[key] !== 'boolean') throw new Error(`"camera.${key}" must be true or false`);
+  }
+  return {
+    fov: num('fov', 20, 170), height: num('height', 0, 0.5), tilt: num('tilt', -60, 60), marks: o.marks !== false, margins: o.margins === true,
+  };
 }
 
 function patch(a, b) {
@@ -527,6 +547,7 @@ class DreameVacuum3DCard extends HTMLElement {
         <div class="panel" hidden>
           <div class="msg" aria-live="polite"></div>
           <img class="photo" hidden alt="">
+          <div class="ai" hidden aria-live="polite"></div>
           <div class="kinds" hidden></div>
           <div class="list" hidden></div>
           <button type="button" class="tune" hidden><svg viewBox="0 0 24 24"><path d="${ICONS.settings}"></path></svg><span></span></button>
@@ -547,7 +568,7 @@ class DreameVacuum3DCard extends HTMLElement {
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
-      camera: $('[data-camera]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo') };
+      camera: $('[data-camera]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai') };
     this._els.photo.addEventListener('error', () => { this._els.photo.hidden = true; });
     this._els.camera.addEventListener('click', () => this._camera?.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
@@ -617,6 +638,7 @@ class DreameVacuum3DCard extends HTMLElement {
     if (this._scene || !this._root || !this.isConnected || this._noWebgl) return;
     try {
       this._scene = new VacuumScene(this._els.viewport);
+      this._configMargins = undefined;   // a new scene: the config says again
     } catch {
       this._noWebgl = true;
       this._status(this._t('noWebgl'));
@@ -673,6 +695,8 @@ class DreameVacuum3DCard extends HTMLElement {
         },
         // What the robot knows, over its picture: drawn from where its camera is in the 3D scene.
         marks: (ctx) => !!this._scene?.drawEye(ctx, this._config.camera),
+        // The room the robot left around each obstacle, measured on its path: in 3D and over the picture.
+        margins: { shown: () => !!this._scene?.showMargins, set: (on) => this._scene?.setMargins(on) },
       });
       this._camera.setOnScreen(this.isConnected);
       this._camera.setShowMarks(c.camera.marks);
@@ -695,6 +719,9 @@ class DreameVacuum3DCard extends HTMLElement {
     s.setDryTime(c.dryTime);
     s.setEffects(c.effects);
     s.setModel(c.model);
+    // The margins as the config says at first, and when it changes; else as the person left them.
+    const margins = !!c.camera?.margins;
+    if (margins !== this._configMargins) s.setMargins((this._configMargins = margins));
   }
 
   _applyTheme() {
@@ -1269,11 +1296,78 @@ class DreameVacuum3DCard extends HTMLElement {
     panel.hidden = false;
     msg.dataset.error = 'false';
     msg.textContent = this._t(o.ignored ? 'ignored' : 'avoided', { thing: name });
+    // How close it went, measured on its path (the robot doesn't say what room it leaves).
+    const gap = margins([o], this._map?.path).get(o);
+    if (gap != null) msg.textContent += `. ${this._t('passedAt', { cm: Math.round(gap / 10) })}`;
     cancel.textContent = this._t('close');
     clean.hidden = false;
     clean.textContent = this._t(o.ignored ? 'avoid' : 'ignore');
     this._obstacle = o;
-    if (o.photo) this._showPhoto(o, name);
+    if (o.photo) {
+      this._showPhoto(o, name);
+      this._describe(o);
+    }
+  }
+
+  /** With the AI on (docs/AI.md): what the AI makes of an obstacle's photo, under it. */
+  async _describe(o) {
+    if (!this._map?.ai) return;
+    const seq = this._seq, box = this._els.ai;
+    box.replaceChildren(Object.assign(document.createElement('span'), { textContent: this._t('aiLooking') }));
+    box.hidden = false;
+    let d;
+    try {
+      d = await this._hass.callWS({ type: `${DOMAIN}/ai/obstacle`, entity_id: this._config.entity, photo: o.photo });
+    } catch {
+      d = null;
+    }
+    if (seq !== this._seq || this._obstacle !== o) return;   // another tap since
+    if (!d) { box.hidden = true; return; }
+    const line = document.createElement('div');
+    line.append(Object.assign(document.createElement('b'), { textContent: d.thing }), d.description ? ` — ${d.description}` : '');
+    const chips = document.createElement('div');
+    chips.className = 'chips';
+    const chip = (text, warn = false) => {
+      const c = Object.assign(document.createElement('span'), { className: 'chip', textContent: text });
+      c.dataset.warn = String(warn);
+      chips.append(c);
+    };
+    if (d.pet_waste) chip(this._t('aiPetWaste'), true);
+    if (d.pick_up) chip(this._t('aiPickUp'));
+    if (d.avoid === false) chip(this._t('aiGoOver'));
+    box.replaceChildren(line, ...(chips.childNodes.length ? [chips] : []));
+  }
+
+  /** With the AI on: what the robot's camera last saw in a room, with that frame. */
+  async _showRoomThings(room) {
+    if (!this._map?.ai) return;
+    const seq = this._seq, { ai, photo } = this._els;
+    let seen;
+    try {
+      seen = await this._hass.callWS({ type: `${DOMAIN}/ai/room`, entity_id: this._config.entity, room: Number(room) });
+    } catch {
+      return;
+    }
+    if (seq !== this._seq || !seen?.things?.length) return;
+    const when = seen.when ? new Date(seen.when * 1000).toLocaleString(this._lang(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+    const list = document.createElement('ul');
+    for (const t of seen.things) {
+      const li = document.createElement('li');
+      li.append(Object.assign(document.createElement('b'), { textContent: t.thing }), t.where ? ` — ${t.where}` : '');
+      if (t.under_furniture) li.append(` (${this._t('aiUnder')})`);
+      list.append(li);
+    }
+    ai.replaceChildren(Object.assign(document.createElement('span'), { textContent: this._t('aiSeenHere', { when }) }), list);
+    ai.hidden = false;
+    if (seen.picture) {
+      try {
+        const { path } = await this._hass.callWS({ type: 'auth/sign_path', path: seen.picture, expires: 60 });
+        if (seq !== this._seq) return;
+        photo.alt = this._t('aiFrameOf', { room: this._map.rooms?.[room]?.name ?? `#${room}` });
+        photo.src = path;
+        photo.hidden = false;
+      } catch { /* the list says it all the same */ }
+    }
   }
 
   /** The photo the robot took of an obstacle, through Home Assistant (it stays on the robot); nothing if there is none. */
@@ -1487,6 +1581,8 @@ class DreameVacuum3DCard extends HTMLElement {
     if (this._els) {
       this._els.photo.hidden = true;
       this._els.photo.removeAttribute('src');
+      this._els.ai.hidden = true;
+      this._els.ai.replaceChildren();
       this._els.list.hidden = true;
       this._els.coverage.hidden = true;
       this._els.opts.hidden = true;
@@ -1549,6 +1645,7 @@ class DreameVacuum3DCard extends HTMLElement {
     cancel.textContent = this._t('cancel');
     this._offerSettings();
     this._offerRoomEdits();
+    if (this._picked.length === 1) this._showRoomThings(this._picked[0]);
   }
 
   /** On a robot that can (Valetudo), two rooms picked can be merged, and one split along a line drawn across it. */

@@ -29,15 +29,17 @@ export class LiveCamera {
    * @param {(key: string) => string} opts.t the card's strings
    * @param {(open: boolean) => void} [opts.onToggle] told when the panel opens or closes
    * @param {(ctx: CanvasRenderingContext2D) => boolean} [opts.marks] draws what the robot knows over the picture
+   * @param {{ shown: () => boolean, set: (on: boolean) => void }} [opts.margins] the room it left around obstacles
    * @param {(url: string, options: object) => {destroy(): void}} [opts.createPlayer] for tests
    */
-  constructor(host, { hass, entity, t, onToggle, marks, createPlayer }) {
+  constructor(host, { hass, entity, t, onToggle, marks, margins, createPlayer }) {
     this._hass = hass;
     this._entity = entity;
     this._t = t;
     this._onToggle = onToggle ?? (() => {});
     this._createPlayer = createPlayer ?? ((url, options) => new Player(url, { source: FetchSource, ...options }));
     this._marks = marks ?? null;
+    this._margins = margins ?? null;
     this.open = false;
     this.expanded = false;
     this.showMarks = !!marks;
@@ -58,6 +60,7 @@ export class LiveCamera {
       <div class="cam-bar">
         <span class="cam-live"></span>
         <button type="button" data-cam="marks" aria-pressed="false"></button>
+        <button type="button" data-cam="margins" aria-pressed="false"></button>
         <button type="button" data-cam="expand"></button>
         <button type="button" data-cam="close"></button>
       </div>`;
@@ -70,6 +73,11 @@ export class LiveCamera {
     el.querySelector('[data-cam="close"]').addEventListener('click', () => this.toggle(false));
     el.querySelector('[data-cam="expand"]').addEventListener('click', () => this.setExpanded(!this.expanded));
     el.querySelector('[data-cam="marks"]').addEventListener('click', () => this.setShowMarks(!this.showMarks));
+    el.querySelector('[data-cam="margins"]').addEventListener('click', () => {
+      this._margins?.set(!this._margins.shown());
+      this._paintMarks();
+      this.render();
+    });
     this._canvas.addEventListener('dblclick', () => this.setExpanded(!this.expanded));
     this._onVisibility = () => this._update();
     document.addEventListener('visibilitychange', this._onVisibility);
@@ -133,6 +141,12 @@ export class LiveCamera {
     marks.setAttribute('aria-pressed', String(this.showMarks));
     marks.setAttribute('aria-label', this._t('cameraMarks'));
     marks.title = this._t('cameraMarks');
+    const margins = this.el.querySelector('[data-cam="margins"]');
+    margins.hidden = !this._margins || !this.showMarks;   // they're among the marks: with them off, nothing to show
+    margins.textContent = '⊚';
+    margins.setAttribute('aria-pressed', String(!!this._margins?.shown()));
+    margins.setAttribute('aria-label', this._t('cameraMargins'));
+    margins.title = this._t('cameraMargins');
     this._canvas.setAttribute('aria-label', this._t('camera'));
   }
 
