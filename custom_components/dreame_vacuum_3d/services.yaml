@@ -416,3 +416,35 @@ vacuum_set_restricted_zone:
       required: false
       selector:
         object:
+
+vacuum_merge_segments:
+  target:
+    entity:
+      integration: dreame_vacuum_3d
+      domain: vacuum
+  fields:
+    segments:
+      example: "[3, 4]"
+      required: true
+      selector:
+        object:
+
+vacuum_split_segments:
+  target:
+    entity:
+      integration: dreame_vacuum_3d
+      domain: vacuum
+  fields:
+    segment:
+      example: "3"
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 63
+          mode: box
+    line:
+      example: "[1000, -500, 1000, 2500]"
+      required: true
+      selector:
+        object:

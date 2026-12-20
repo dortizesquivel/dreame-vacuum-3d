@@ -1240,6 +1240,30 @@
           "description": "Rectángulos que el robot no friega, cada uno [x0, y0, x1, y1]; sí los aspira."
         }
       }
+    },
+    "vacuum_merge_segments": {
+      "name": "Unir habitaciones",
+      "description": "Une en una dos habitaciones que se tocan; la primera conserva su número y su nombre. Solo robots con Valetudo.",
+      "fields": {
+        "segments": {
+          "name": "Habitaciones",
+          "description": "Los números de las dos habitaciones, [primera, segunda]."
+        }
+      }
+    },
+    "vacuum_split_segments": {
+      "name": "Dividir una habitación",
+      "description": "Divide una habitación en dos por una línea que la cruza, en milímetros del mapa (las coordenadas de la tarjeta). Solo robots con Valetudo.",
+      "fields": {
+        "segment": {
+          "name": "Habitación",
+          "description": "El número de la habitación."
+        },
+        "line": {
+          "name": "Línea",
+          "description": "[x0, y0, x1, y1], de pared a pared a través de la habitación."
+        }
+      }
     }
   }
 }
