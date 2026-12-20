@@ -52,6 +52,18 @@ class ValetudoClient:
         """GET an API path and return its JSON."""
         return await self._request("GET", path)
 
+    async def get_bytes(self, path: str) -> bytes:
+        """GET an API path and return its body as it is (a picture)."""
+        try:
+            async with self.session.get(self.url(path), headers=self.headers, timeout=TIMEOUT) as resp:
+                if resp.status == 401:
+                    raise ValetudoAuthError("Valetudo refused the user and password")
+                if resp.status >= 400:
+                    raise ValetudoError(f"GET {path}: HTTP {resp.status}")
+                return await resp.read()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise ValetudoError(f"GET {path}: {err or type(err).__name__}") from err
+
     async def put(self, path: str, body: dict[str, Any]) -> Any:
         """PUT a command; Valetudo answers 200 with an empty body (or `OK`)."""
         return await self._request("PUT", path, body)

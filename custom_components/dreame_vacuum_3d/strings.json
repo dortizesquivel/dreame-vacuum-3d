@@ -111,9 +111,20 @@
       },
       "valetudo": {
         "title": "Dreame Vacuum 3D options",
-        "description": "The live camera lets the 3D card show what the robot's camera sees. It also needs camera streaming turned on in Valetudo (Robot settings → Misc → Camera).",
+        "description": "The live camera lets the 3D card show what the robot's camera sees. It also needs camera streaming turned on in Valetudo (Robot settings → Misc → Camera).\n\nAI: choose an AI task (a model that sees pictures, ideally one at home) and the robot's pictures are looked at: what each obstacle is, a summary after each cleaning with what is left to pick up, a warning about a pet's mess or water on the floor, and why it stopped on an error. See docs/AI.md.",
         "data": {
-          "camera": "Live camera in the card"
+          "camera": "Live camera in the card",
+          "ai_task": "AI task",
+          "ai_notify": "Send its messages to",
+          "ai_inventory": "Look around while it cleans (needs the camera)",
+          "ai_pet_zones": "A no-go zone around a pet's mess",
+          "ai_lead": "Before a scheduled cleaning, say what to pick up"
+        },
+        "data_description": {
+          "ai_task": "Leave empty to turn the AI off. The pictures go only to this AI task.",
+          "ai_notify": "Notify services, such as mobile_app_your_phone. Without any, they're persistent notifications.",
+          "ai_inventory": "A frame of the camera now and then while it cleans says what is where, under the furniture too; ask Assist where it saw something. The frames are kept 30 days.",
+          "ai_lead": "Minutes before each of Valetudo's timers; 0 for never."
         }
       }
     }
@@ -950,6 +961,9 @@
     },
     "voice_pack_failed": {
       "message": "The robot couldn't install the voice pack: check that it can reach the URL and that the MD5 is right"
+    },
+    "ai_off": {
+      "message": "The AI is off for this robot: choose an AI task in its options"
     }
   },
   "services": {
@@ -1238,6 +1252,16 @@
         "no_mops": {
           "name": "No-mop zones",
           "description": "Rectangles the robot doesn't mop, each [x0, y0, x1, y1]; it still vacuums them."
+        }
+      }
+    },
+    "vacuum_ai_pick_up": {
+      "name": "What to pick up",
+      "description": "What the AI saw lying on the floor, to pick up before the robot cleans, by room; also sent as a notification unless Notify is off. Valetudo robots with AI on only.",
+      "fields": {
+        "notify": {
+          "name": "Notify",
+          "description": "Also send it as a notification."
         }
       }
     },

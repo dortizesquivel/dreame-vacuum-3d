@@ -10,6 +10,7 @@ import { FloorEffects } from './effects.js';
 import { along, cellRects, robotToModel, roomAt } from './model.js';
 import { cssColor, mix } from './theme.js';
 import { FURNITURE_HEIGHT, NEW_HEIGHT, OBSTACLES, thingLabel, turnOf } from './things.js';
+import { margins } from './margins.js';
 
 // The scene is in the house model's frame (metres, y up). Without a model it is the robot's map in metres:
 // x → X, y → -Z. Map coordinates (mm) go through robotToModel.
@@ -124,6 +125,10 @@ export class VacuumScene {
     this.thingGroup = new Group();      // obstacles, furniture and what the lidar newly sees
     this.stuckGroup = new Group();      // where the robot got stuck in this task
     this.restrictGroup = new Group();   // the no-go and no-mop zones and the virtual walls the robot keeps to
+    this.marginGroup = new Group();     // how much room the robot left around each obstacle (setMargins)
+    this.showMargins = false;
+    this.marginSig = '';
+    this.marginOf = new Map();
     this.thingSig = '';
     this.restrictSig = '';
     this.lang = 'en';
@@ -136,7 +141,7 @@ export class VacuumScene {
     this.badge.position.y = 0.4;
     this.badge.visible = false;
     this.robot.add(this.badge);
-    this.scene.add(this.modelGroup, this.mapGroup, this.effects.group, this.overlayGroup, this.restrictGroup, this.thingGroup, this.stuckGroup, this.labelGroup, this.robot);
+    this.scene.add(this.modelGroup, this.mapGroup, this.effects.group, this.overlayGroup, this.restrictGroup, this.thingGroup, this.marginGroup, this.stuckGroup, this.labelGroup, this.robot);
     this.path = null;
 
     this.model = null;
@@ -228,7 +233,7 @@ export class VacuumScene {
     this.robot.userData.ring.material.color.set(theme.accent);
     this.robot.userData.ghost.material.color.set(theme.accent);
     this.effects.setTheme(theme);
-    this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = '';
+    this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = this.marginSig = '';
     this._holoTheme();
     if (this.map) this.setMap(this.map);
     this.dirty = true;
@@ -275,7 +280,7 @@ export class VacuumScene {
 
   _modelChanged() {
     this.xf = null;
-    this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = '';
+    this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = this.marginSig = '';
     if (this.map) this.setMap(this.map);
     this.dirty = true;
   }
@@ -291,7 +296,7 @@ export class VacuumScene {
     const dockSig = map.dock.join();
     if (!this.xf || this.xf.dockSig !== dockSig) {
       this.xf = { ...robotToModel(map.dock, this.model), dockSig };
-      this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = '';
+      this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = this.marginSig = '';
       this._buildStuck();
       // The poses so far are in the old frame, nothing to glide from: _setPose places a robot that doesn't show.
       this.queue = [];
@@ -319,11 +324,49 @@ export class VacuumScene {
       this._buildThings();
     }
     this._setPath(map.path);
+    this._buildMargins();
     this._setPose(map.robot ?? map.dock, this._pathSince(map.path));
     this.shownPoints = null;
     this._revealPath();
     for (const l of this.labelGroup.children) l.element.dataset.current = String(l.userData.id === map.room);
     if (!this.framed) this.setView(this.view, true);
+    this.dirty = true;
+  }
+
+  /** Show how much room the robot left around each obstacle it passed near: a ring that far out, and its size. */
+  setMargins(on) {
+    this.showMargins = !!on;
+    this.marginSig = null;   // draw again, or clear
+    this._buildMargins();
+  }
+
+  /** The margins' rings, again when the obstacles or the path change. */
+  _buildMargins() {
+    const map = this.map, on = this.showMargins && !!map && !!this.xf && !!this.theme;
+    const points = (map?.path ?? []).reduce((n, s) => n + (s.points?.length ?? 0), 0);
+    const sig = on ? `${JSON.stringify((map.obstacles ?? []).map((o) => [o.x, o.y]))}|${points}` : '';
+    if (sig === this.marginSig) return;
+    this.marginSig = sig;
+    clearGroup(this.marginGroup);
+    this.marginOf = on ? margins(map.obstacles, map.path) : new Map();   // obstacle → gap (mm), for the camera's marks too
+    if (on) {
+      const floor = this.xf.floor, color = this.theme.accent;
+      for (const [o, gap] of this.marginOf) {
+        const [X, Z] = this.xf.point(o.x, o.y), r = Math.max(0.03, gap / 1000);
+        const disc = new Mesh(new CircleGeometry(r, 48), new MeshBasicMaterial({ color, transparent: true, opacity: 0.12, depthWrite: false }));
+        const edge = new Mesh(new RingGeometry(r, r + 0.012, 48), new MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false }));
+        for (const m of [disc, edge]) {
+          m.rotation.x = -Math.PI / 2;
+          m.position.set(X, floor + LIFT * 2.5, Z);
+        }
+        const el = document.createElement('div');
+        el.className = 'thing margin';
+        el.textContent = `${Math.round(gap / 10)} cm`;
+        const tag = new CSS2DObject(el);
+        tag.position.set(X, floor + 0.25, Z);   // where the obstacle's own tag is: the style puts it under that
+        this.marginGroup.add(disc, edge, tag);
+      }
+    }
     this.dirty = true;
   }
 
@@ -809,7 +852,7 @@ export class VacuumScene {
     eye.lookAt(eye.position.x + fx, eye.position.y - Math.tan((tilt * Math.PI) / 180), eye.position.z + fz);
 
     if (picture) {
-      const hide = [this.robot, this.labelGroup].filter((o) => o.visible);
+      const hide = [this.robot, this.labelGroup, this.marginGroup].filter((o) => o.visible);   // what a camera would see
       hide.forEach((o) => { o.visible = false; });
       r.render(this.scene, eye);
       hide.forEach((o) => { o.visible = true; });
@@ -830,7 +873,7 @@ export class VacuumScene {
     }));
     r.render(this.scene, eye);
     this.scene.overrideMaterial = null;
-    only([this.restrictGroup, this.thingGroup, this.zoneGroup, this.stuckGroup, this.path].filter(Boolean));
+    only([this.restrictGroup, this.thingGroup, this.marginGroup, this.zoneGroup, this.stuckGroup, this.path].filter(Boolean));
     solid.forEach((o) => { o.visible = false; });
     r.render(this.scene, eye);
     solid.forEach((o) => { o.visible = true; });
@@ -871,7 +914,9 @@ export class VacuumScene {
         tag.userData.eyeSeen = { at: now, hidden: blockers.length > 0 && ray.intersectObjects(blockers, true).length > 0 };
       }
       if (tag.userData.eyeSeen.hidden) continue;
-      const text = tag.element.textContent, warn = tag.element.dataset.warn === 'true';
+      const gap = this.showMargins ? this.marginOf?.get(tag.userData.obstacle) : null;
+      const text = tag.element.textContent + (gap != null ? ` · ${Math.round(gap / 10)} cm` : '');
+      const warn = tag.element.dataset.warn === 'true';
       const tw = ctx.measureText(text).width + 26 * k, th = 36 * k;
       let [x, y] = toPicture(v);
       x = Math.min(out.width - tw / 2, Math.max(tw / 2, x));   // kept inside the picture

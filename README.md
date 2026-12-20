@@ -88,6 +88,8 @@ A robot rooted with [Valetudo](https://valetudo.cloud) no longer talks to Xiaomi
 - **Merge and split rooms with Valetudo**: pick two rooms to merge them, or one to split it along a line you draw.
 - **Cleaning history with Valetudo**: Home Assistant records each cleaning (time, area, rooms and path), so replays and the coverage work without the cloud.
 - **Obstacle photos**: a tap on an obstacle shows the photo the robot took of it. It comes from the robot through Home Assistant and stays at home.
+- **An AI that looks at its pictures** (optional; [docs/AI.md](docs/AI.md)): choose an AI task in the options (a model that sees pictures, ideally at home, such as Gemma in LM Studio or Ollama) and it says what each obstacle is, fences a pet's mess off with a no-go zone and warns you, tells you about water on the floor, sends a summary after each cleaning with **what is left to pick up, room by room**, warns you before each scheduled cleaning, explains an error from the camera's picture, and keeps an inventory of where things are (under the sofa too) that you can ask Assist about: "where did you see my keys?".
+- **How much room it leaves around obstacles**: ⊚ on the camera's bar, or `camera: { margins: true }`, rings each obstacle the robot went round as far out as it stayed, with the size, in 3D and over the picture.
 - **No-go zones, no-mop zones and virtual walls** on the floor, in 3D and over the camera's picture. Draw and delete them in the card (the no-entry button), or set them with the `vacuum_set_restricted_zone` service (see [docs/VALETUDO.md](docs/VALETUDO.md#no-go-zones-and-virtual-walls)).
 - Keep using Valetudo's own MQTT entities if you like: the two sets live side by side.
 
@@ -174,6 +176,7 @@ Entity services under domain `dreame_vacuum_3d` (names match Tasshack for Node-R
 | `vacuum_set_restricted_zone` | Valetudo: its virtual `walls`, no-go `zones` and `no_mops` zones, each `[x0, y0, x1, y1]` in mm |
 | `vacuum_merge_segments` | Valetudo: join two rooms that touch (`segments: [3, 4]`); the first keeps its number and name |
 | `vacuum_split_segments` | Valetudo: split a room (`segment`) in two along a `line` `[x0, y0, x1, y1]` in mm, from wall to wall |
+| `vacuum_ai_pick_up` | Valetudo with an AI task: what is lying on the floor to pick up, by room; returned, and sent as a notification unless `notify: false` ([docs/AI.md](docs/AI.md)) |
 
 Without `suction_level` or `water_volume`, the cleaning services use the robot's current settings, as the app does. The map edits wait for the robot to finish what it is doing: it saves the map at the end of a task.
 
@@ -189,6 +192,7 @@ Fired on the Home Assistant bus (payload always includes `entity_id` and `device
 | `dreame_vacuum_3d_consumable` | A consumable drops to or below the warning threshold |
 | `dreame_vacuum_3d_error` | Robot reports an error |
 | `dreame_vacuum_3d_information` | Warnings / informational codes (low water, paused, etc.) |
+| `dreame_vacuum_3d_ai` | Valetudo with an AI task: a message from it (`type`: `pet_waste`, `water`, `summary`, `pick_up`, `error`), with `title`, `message`, `image` and `items` ([docs/AI.md](docs/AI.md#events)) |
 
 Persistent notifications can be enabled per category in the options. They are written in Home Assistant's language (English and Spanish so far).
 
@@ -201,6 +205,7 @@ From the integration's **Configure** button:
 | Coexist | Slower docked polling while another Dreame integration is installed | on |
 | Notification categories | Persistent notifications for cleanup completed, consumables, information, warnings, errors | as configured |
 | Consumable warning threshold | Remaining % that triggers a consumable event/notification | 15 |
+| Live camera in the card, AI task… | Valetudo robots: the camera, and the AI's options ([docs/AI.md](docs/AI.md#turning-it-on)) | off |
 
 Reconfigure the local IP if the robot's address changed. When the cloud session expires, the integration logs in again with the saved password; it asks you to reauthenticate only when Xiaomi wants a captcha or a verification code.
 

@@ -2,6 +2,11 @@
 
 DOMAIN = "dreame_vacuum_3d"
 
+CONF_AI_INVENTORY = "ai_inventory"
+CONF_AI_LEAD = "ai_lead"
+CONF_AI_NOTIFY = "ai_notify"
+CONF_AI_PET_ZONES = "ai_pet_zones"
+CONF_AI_TASK = "ai_task"
 CONF_AUTH = "auth"
 CONF_BACKEND = "backend"
 CONF_CAMERA = "camera"
@@ -11,6 +16,7 @@ CONF_DID = "did"
 CONF_NOTIFY = "notify"
 
 DEFAULT_COEXIST = True
+DEFAULT_AI_LEAD = 30  # min before a timer's cleaning to say what to pick up
 
 # How an entry reaches its robot: the Xiaomi cloud + miIO (entries without CONF_BACKEND), or Valetudo on the robot.
 BACKEND_CLOUD = "cloud"
@@ -34,6 +40,7 @@ EVENT_TASK_STATUS = f"{DOMAIN}_task_status"
 EVENT_CONSUMABLE = f"{DOMAIN}_consumable"
 EVENT_ERROR = f"{DOMAIN}_error"
 EVENT_INFORMATION = f"{DOMAIN}_information"
+EVENT_AI = f"{DOMAIN}_ai"
 
 # Consumable property → service/button name (life left %).
 CONSUMABLE_LIFE: dict[str, str] = {

@@ -111,9 +111,20 @@
       },
       "valetudo": {
         "title": "Opciones de Dreame Vacuum 3D",
-        "description": "La cámara en directo deja que la tarjeta 3D muestre lo que ve la cámara del robot. También hace falta activar la emisión de la cámara en Valetudo (Ajustes del robot → Varios → Cámara).",
+        "description": "La cámara en directo deja que la tarjeta 3D muestre lo que ve la cámara del robot. También hace falta activar la emisión de la cámara en Valetudo (Ajustes del robot → Varios → Cámara).\n\nIA: elige una tarea de IA (un modelo que vea imágenes, mejor uno en casa) y se mirarán las fotos del robot: qué es cada obstáculo, un resumen tras cada limpieza con lo que queda por recoger, un aviso si hay caca de mascota o agua en el suelo, y por qué se ha parado si da un error. Ver docs/AI.md.",
         "data": {
-          "camera": "Cámara en directo en la tarjeta"
+          "camera": "Cámara en directo en la tarjeta",
+          "ai_task": "Tarea de IA",
+          "ai_notify": "Enviar sus mensajes a",
+          "ai_inventory": "Mirar alrededor mientras limpia (necesita la cámara)",
+          "ai_pet_zones": "Zona prohibida alrededor de una caca de mascota",
+          "ai_lead": "Antes de una limpieza programada, decir qué recoger"
+        },
+        "data_description": {
+          "ai_task": "Déjalo vacío para apagar la IA. Las fotos solo van a esta tarea de IA.",
+          "ai_notify": "Servicios de notificación, como mobile_app_tu_movil. Sin ninguno, son notificaciones persistentes.",
+          "ai_inventory": "Un fotograma de la cámara de vez en cuando mientras limpia dice qué hay y dónde, también debajo de los muebles; pregunta a Assist dónde vio algo. Los fotogramas se guardan 30 días.",
+          "ai_lead": "Minutos antes de cada programación de Valetudo; 0 para nunca."
         }
       }
     }
@@ -950,6 +961,9 @@
     },
     "voice_pack_failed": {
       "message": "El robot no ha podido instalar el paquete de voz: comprueba que llega a la URL y que el MD5 es correcto"
+    },
+    "ai_off": {
+      "message": "La IA está apagada para este robot: elige una tarea de IA en sus opciones"
     }
   },
   "services": {
@@ -1238,6 +1252,16 @@
         "no_mops": {
           "name": "Zonas sin fregar",
           "description": "Rectángulos que el robot no friega, cada uno [x0, y0, x1, y1]; sí los aspira."
+        }
+      }
+    },
+    "vacuum_ai_pick_up": {
+      "name": "Qué recoger",
+      "description": "Lo que la IA vio en el suelo, para recogerlo antes de que limpie el robot, por habitaciones; también lo envía como notificación salvo que Notificar esté apagado. Solo robots con Valetudo y la IA encendida.",
+      "fields": {
+        "notify": {
+          "name": "Notificar",
+          "description": "Enviarlo también como notificación."
         }
       }
     },

@@ -39,6 +39,7 @@ from .history import CleaningHistory, EventFetcher
 from .live_map import MAP_LISTENERS, MAP_VIEWERS, FileFetcher, HistoryFetcher, LiveMap
 from .maps import SavedMaps
 from .notifications import DreameNotifier
+from .pictures import PictureView, remove_pictures
 from .protocol.cloud import (
     CloudAuth,
     CloudAuthError,
@@ -101,6 +102,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[REFUSED] = set()
     async_register_websocket(hass)
     setup_camera_view(hass)
+    hass.http.register_view(PictureView())
     setup_voice_pack_view(hass)
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD), cache_headers=False)])
     # The content hash in the URL makes browsers fetch the card again after an update.
@@ -207,9 +209,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> bo
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> None:
-    """Forget what the lidar saw in this robot's house, and the rooms of its past cleanings."""
+    """Forget what the lidar saw in this robot's house, the rooms of its past cleanings, and what its camera saw."""
     await _obstacle_store(hass, entry).async_remove()
     await _history_store(hass, entry).async_remove()
+    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.ai").async_remove()
+    await hass.async_add_executor_job(remove_pictures, hass, entry.entry_id)
 
 
 def _obstacle_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:

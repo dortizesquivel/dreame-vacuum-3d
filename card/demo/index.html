@@ -65,6 +65,7 @@
   // What the robot keeps to, as the integration sends it (?restrictions=0: none).
   const map = { ...fromDump(dump), ...(q.get('restrictions') !== '0' && config.restrictions && { restrictions: config.restrictions }) };
   if (q.get('room_edits') !== '0') map.room_edits = true;   // it merges and splits rooms, as on Valetudo
+  if (q.get('ai') !== '0') map.ai = true;   // an AI looks at its pictures (docs/AI.md); ?ai=0 for a robot without
   const sim = new Sim(map, config);
   const subs = new Set();
   const lang = q.get('lang') ?? 'en';
@@ -137,6 +138,9 @@
       // The demo's robot has no camera: ?camera shows the house from the robot's eye (robotEye below);
       // ?camera=none asks a relay that answers 404, and the card's camera says why there's no picture.
       if (msg.type === 'auth/sign_path' && msg.path.includes('/obstacle_photo/')) return { path: robotPhoto(decodeURIComponent(msg.path.split('/').pop())) };
+      if (msg.type === 'auth/sign_path' && msg.path.includes('/picture/')) return { path: roomPhoto(Number(msg.path.match(/room-(\d+)/)[1])) };
+      if (msg.type === 'dreame_vacuum_3d/ai/obstacle') return aiObstacle(msg.photo);
+      if (msg.type === 'dreame_vacuum_3d/ai/room') return aiRoom(msg.room);
       if (msg.type === 'auth/sign_path') {
         return { path: q.get('camera') === 'none' ? msg.path.replace('/api/dreame_vacuum_3d/camera/', './no-camera/') : './robot-eye' };
       }
@@ -219,15 +223,52 @@
 
   const card = document.createElement('dreame-vacuum-3d-card');
 
+  // What the demo's AI makes of the house: each obstacle's photo, and what was seen in a room (its obstacles, and
+  // the room's first piece of furniture), as a model looking at the robot's pictures would answer.
+  const AI = {
+    sock: ['Sock', 'A sock on the floor', true], wire: ['Charging cable', 'A loose phone charger cable', true],
+    shoes: ['Trainers', 'A pair of trainers by the sofa', true], liquid_stain: ['Spilt juice', 'A puddle of something sticky', false],
+  };
+  const roomOf = (x, y) => Object.entries(map.rooms).reduce((best, [id, r]) => {
+    const d = Math.hypot(r.x - x, r.y - y);
+    return d < best.d ? { id: Number(id), d } : best;
+  }, { id: null, d: Infinity }).id;
+  function aiObstacle(photo) {
+    const t = sim.found[Number(photo.replace('obstacle-', ''))];
+    if (!t) throw { code: 'not_found', message: 'No such obstacle' };
+    const [thing, description, pickUp, petWaste] = AI[t.type] ?? [t.type, `Something in the way: ${t.type}`, false];
+    return { thing, description, pick_up: pickUp, pet_waste: !!petWaste, avoid: true };
+  }
+  function aiRoom(room) {
+    const things = sim.found.filter((t) => roomOf(t.x, t.y) === room).map((t) => {
+      const [thing] = AI[t.type] ?? [t.type];
+      return { thing, where: 'on the floor', room: map.rooms[room]?.name, under_furniture: false, picture: null };
+    });
+    const f = (map.furniture ?? []).find((x) => roomOf(x.x0 + x.width / 2, x.y0 + x.height / 2) === room);
+    if (f) things.push({ thing: f.type, where: 'against the wall', room: map.rooms[room]?.name, under_furniture: false, picture: null });
+    return { things, picture: things.length ? `/api/dreame_vacuum_3d/picture/demo/room-${room}.jpg` : null, when: Math.floor(Date.now() / 1000) - 7200 };
+  }
+  // A frame of the robot's camera in a room: from its middle, looking at the room's farthest wall.
+  function roomPhoto(room) {
+    const r = map.rooms[room], scene = card._scene;
+    if (!r || !scene?.xf) throw { code: 'not_found', message: 'No picture of that room' };
+    return eyeAt(...scene.xf.point(r.x, r.y), ...scene.xf.point(...card._map.dock), -1);
+  }
+
   // An obstacle's photo, as the robot would take it: the house from 60 cm in front of it, looking at it.
   function robotPhoto(id) {
     const i = Number(id.replace('obstacle-', '')), t = sim.found[i], scene = card._scene;
     if (!t || !scene?.xf) throw { code: 'not_found', message: 'No photo of that obstacle' };
-    const robot = scene.robot, was = { p: robot.position.clone(), r: robot.rotation.y, v: robot.visible };
-    const [cx, cz] = scene.xf.point(...card._map.dock), [ox, oz] = scene.xf.point(t.x, t.y);
-    const d = Math.hypot(cx - ox, cz - oz) || 1, step = Math.min(0.6, d);   // from the dock's side, where it came from
-    robot.position.set(ox + ((cx - ox) / d) * step, scene.xf.floor, oz + ((cz - oz) / d) * step);
-    robot.rotation.y = Math.atan2(ox - robot.position.x, oz - robot.position.z);
+    return eyeAt(...scene.xf.point(t.x, t.y), ...scene.xf.point(...card._map.dock), 0.6);
+  }
+
+  // The robot's camera, `step` m from (ox, oz) towards (cx, cz) and looking at (ox, oz); a negative step stands
+  // at (ox, oz) and looks away from (cx, cz).
+  function eyeAt(ox, oz, cx, cz, step) {
+    const scene = card._scene, robot = scene.robot, was = { p: robot.position.clone(), r: robot.rotation.y, v: robot.visible };
+    const d = Math.hypot(cx - ox, cz - oz) || 1, s = step < 0 ? 0 : Math.min(step, d);
+    robot.position.set(ox + ((cx - ox) / d) * s, scene.xf.floor, oz + ((cz - oz) / d) * s);
+    robot.rotation.y = step < 0 ? Math.atan2(ox - cx, oz - cz) : Math.atan2(ox - robot.position.x, oz - robot.position.z);
     robot.visible = true;
     const canvas = document.createElement('canvas');
     canvas.width = 672; canvas.height = 504;   // the X10+'s photos' size

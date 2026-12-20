@@ -286,6 +286,14 @@ class ValetudoVacuum(ValetudoEntity, StateVacuumEntity):
             {"action": "rename_segment", "segment_id": str(segment_id), "name": segment_name},
         )
 
+    async def async_ai_pick_up(self, notify: bool = True) -> dict[str, Any]:
+        """What the AI saw lying on the floor, to pick up before the robot cleans; told too, unless notify is off."""
+        entry = self.coordinator.config_entry
+        ai = entry.runtime_data.ai if entry else None
+        if ai is None or not ai.task:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="ai_off")
+        return await ai.pick_up_notice(tell=notify)
+
     @command
     async def async_merge_segments(self, segments: list[int]) -> None:
         """Join two rooms that touch into one: the first keeps its id and name."""

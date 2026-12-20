@@ -991,12 +991,13 @@ test('an obstacle: tap its tag to have the robot ignore it, and again to avoid i
   const name = await tag.textContent();
   const r = await tag.boundingBox();
   await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
-  await expect(card.locator('.panel .msg')).toHaveText(`${name}: the robot avoids it`);
+  // What to do about it, and how close the robot went, measured on its path.
+  await expect(card.locator('.panel .msg')).toHaveText(new RegExp(`^${name}: the robot avoids it\\. It went by \\d+ cm from it\\.$`));
   await expect(card.locator('.panel .clean')).toHaveText('Ignore it');
   await card.locator('.panel .clean').click();
   const call = await page.evaluate(() => window.demo.calls.at(-1));
   expect(call).toMatchObject({ service: 'vacuum_set_obstacle_ignore', data: { obstacle_ignored: true } });
-  await expect(card.locator('.panel .msg')).toHaveText(`${name}: the robot goes over it`);
+  await expect(card.locator('.panel .msg')).toHaveText(`${name}: the robot goes over it`);   // nothing else since
   await expect(card.locator('.panel .clean')).toHaveText('Avoid it again');
   await expect(card.locator('.thing[data-ignored="true"]')).toHaveCount(1);
   await card.locator('.panel .clean').click();
@@ -1077,13 +1078,13 @@ test('camera options: how its camera sees, and the marks off at first; wrong one
     });
     return { ok, shown, errors };
   });
-  expect(result.ok).toEqual({ fov: 90, height: 0.09, tilt: 0, marks: false });
+  expect(result.ok).toEqual({ fov: 90, height: 0.09, tilt: 0, marks: false, margins: false });
   expect(result.shown).toBe(false);
   expect(result.errors).toEqual([
     '"camera.fov" must be a number from 20 to 170',
     '"camera.height" must be a number from 0 to 0.5',
     '"camera.marks" must be true or false',
-    '"camera" must be true, false, or the camera\'s options: { fov, height, tilt, marks }',
+    '"camera" must be true, false, or the camera\'s options: { fov, height, tilt, marks, margins }',
   ]);
 });
 
@@ -1301,3 +1302,73 @@ test('without room edits (the cloud), a room picked has no merge or split', asyn
   await expect(card.locator('.panel .clean')).toBeVisible();
   await expect(card.locator('.panel .second')).toBeHidden();
 });
+
+test('with the AI on, an obstacle\'s drawer says what the AI makes of its photo; a room\'s, what was seen there', async ({ page }) => {
+  const errors = await open(page, '&house=flat&view=plan');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await page.evaluate(() => { const { sim, card } = window.demo; sim.clean(Object.keys(card._map.rooms).map(Number)); });
+  await run(page, 600);
+  const ai = card.locator('.panel .ai');
+  // The shoes: what they are, and that they're to pick up.
+  await page.evaluate(() => {
+    const { card } = window.demo;
+    card._offerObstacle(card._map.obstacles.find((o) => o.type === 'shoes'));
+  });
+  await expect(ai).toContainText('Trainers — A pair of trainers by the sofa');
+  await expect(ai.locator('.chip')).toHaveText(['to pick up']);
+  await card.locator('.panel .cancel').click();
+  await expect(ai).toBeHidden();
+
+  // The room the shoes are in: what the robot saw there, and the frame it saw it in.
+  const room = await page.evaluate(() => {
+    const { card } = window.demo, shoes = card._map.obstacles.find((o) => o.type === 'shoes');
+    const [id] = Object.entries(card._map.rooms).sort(([, a], [, b]) => Math.hypot(a.x - shoes.x, a.y - shoes.y) - Math.hypot(b.x - shoes.x, b.y - shoes.y))[0];
+    card._pick(id);
+    return card._map.rooms[id].name;
+  });
+  await expect(ai).toContainText('Seen here');
+  await expect(ai.locator('li').first()).toContainText('Trainers');
+  await expect(card.locator('.panel .photo')).toHaveAttribute('alt', `What the robot saw in ${room}`);
+  await expect(card.locator('.panel .photo')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('without the AI, the drawers have none of it', async ({ page }) => {
+  await open(page, '&house=flat&view=plan&ai=0');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await page.evaluate(() => { const { sim, card } = window.demo; sim.clean(Object.keys(card._map.rooms).map(Number)); });
+  await run(page, 600);
+  await page.evaluate(() => { const { card } = window.demo; card._offerObstacle(card._map.obstacles[0]); });
+  await expect(card.locator('.panel .photo')).toBeVisible();
+  await expect(card.locator('.panel .ai')).toBeHidden();
+  await page.evaluate(() => { const { card } = window.demo; card._pick(Object.keys(card._map.rooms)[0]); });
+  await expect(card.locator('.panel .ai')).toBeHidden();
+});
+
+test('the room the robot left around each obstacle: a ring and its size, toggled from the camera', async ({ page }) => {
+  const errors = await open(page, '&house=flat&camera');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await page.evaluate(() => { const { sim, card } = window.demo; sim.clean(Object.keys(card._map.rooms).map(Number)); });
+  await run(page, 600);
+  const margins = card.locator('.thing.margin');
+  await expect(margins).toHaveCount(0);   // off at first
+  await card.locator('[data-camera]').click();
+  const button = card.locator('[data-cam="margins"]');
+  await expect(button).toHaveAttribute('aria-pressed', 'false');
+  await button.click();
+  await expect(button).toHaveAttribute('aria-pressed', 'true');
+  const sizes = await margins.allTextContents();
+  expect(sizes.length).toBeGreaterThan(0);
+  for (const s of sizes) expect(s).toMatch(/^\d+ cm$/);
+  // With the marks off there's nothing to show them over: the button goes, the rings stay in 3D.
+  await card.locator('[data-cam="marks"]').click();
+  await expect(button).toBeHidden();
+  await card.locator('[data-cam="marks"]').click();
+  await button.click();
+  await expect(margins).toHaveCount(0);
+  // camera: { margins: true } shows them at first.
+  await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, camera: { margins: true } }); });
+  await expect(margins).toHaveCount(sizes.length);
+  expect(errors).toEqual([]);
+});
+

@@ -11,7 +11,7 @@ from homeassistant.components.vacuum import (
     VacuumEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -281,6 +281,12 @@ def _register_entity_services(platform: entity_platform.EntityPlatform) -> None:
         "async_set_restricted_zone",
     )
     platform.async_register_entity_service(
+        "vacuum_ai_pick_up",
+        {vol.Optional("notify", default=True): cv.boolean},
+        "async_ai_pick_up",
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    platform.async_register_entity_service(
         "vacuum_merge_segments",
         {vol.Required("segments"): vol.All(vol.ExactSequence([vol.Coerce(int)] * 2))},
         "async_merge_segments",
@@ -492,6 +498,10 @@ class DreameVacuumEntity(DreameEntity, StateVacuumEntity):
     async def async_set_restricted_zone(self, **kwargs: Any) -> None:
         """Not done through Xiaomi's cloud yet: draw them in the Xiaomi Home app."""
         raise self._not_supported("no-go zones and virtual walls")
+
+    async def async_ai_pick_up(self, **kwargs: Any) -> dict[str, Any]:
+        """The AI sees through the robot's camera, reached through Valetudo only (docs/AI.md)."""
+        raise self._not_supported("AI")
 
     async def async_merge_segments(self, **kwargs: Any) -> None:
         """Not done through Xiaomi's cloud yet: merge rooms in the Xiaomi Home app."""

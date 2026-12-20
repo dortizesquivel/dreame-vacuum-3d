@@ -417,6 +417,17 @@ vacuum_set_restricted_zone:
       selector:
         object:
 
+vacuum_ai_pick_up:
+  target:
+    entity:
+      integration: dreame_vacuum_3d
+      domain: vacuum
+  fields:
+    notify:
+      default: true
+      selector:
+        boolean:
+
 vacuum_merge_segments:
   target:
     entity:
