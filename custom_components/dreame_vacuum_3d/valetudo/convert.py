@@ -200,7 +200,8 @@ def _bbox(pts: list[float]) -> list[int] | None:
 def _obstacle(e: dict[str, Any]) -> dict[str, Any]:
     pts = e["points"]
     x, y = point(pts[0], pts[1])
-    label = str((e.get("metaData") or {}).get("label") or "obstacle")
+    meta = e.get("metaData") or {}
+    label = str(meta.get("label") or "obstacle")
     m = _CONFIDENCE.search(label)
     return {
         "x": x,
@@ -210,6 +211,8 @@ def _obstacle(e: dict[str, Any]) -> dict[str, Any]:
         "confidence": int(m.group(1)) if m else None,
         "source": "camera",
         "ignored": False,
+        # The photo the robot took of it, by the id Valetudo serves it under (only when there is one).
+        "photo": str(meta["id"]) if meta.get("id") and meta.get("image") else None,
     }
 
 

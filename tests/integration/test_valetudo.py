@@ -449,17 +449,48 @@ async def test_camera_relay(hass: HomeAssistant, aioclient_mock: AiohttpClientMo
     assert (await client.get(f"/api/{DOMAIN}/camera/vacuum.dreame_x10")).status == HTTPStatus.FORBIDDEN
 
 
+async def test_obstacle_photos(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_client) -> None:
+    entry = await _setup(hass, aioclient_mock, camera=True)
+    img = f"{CAP}/ObstacleImagesCapability/img"
+    aioclient_mock.get(f"{img}/0f1e2d3c-aaaa", content=b"\xff\xd8jpeg", headers={"Content-Type": "image/jpeg"})
+    aioclient_mock.get(f"{img}/gone", status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(f"{img}/busy", status=HTTPStatus.INTERNAL_SERVER_ERROR)
+    aioclient_mock.get(f"{img}/text", text="no", headers={"Content-Type": "text/plain"})
+    aioclient_mock.get(f"{img}/down", exc=ClientError())
+    client = await hass_client()
+    url = f"/api/{DOMAIN}/obstacle_photo/vacuum.dreame_x10"
+    resp = await client.get(f"{url}/0f1e2d3c-aaaa")
+    assert resp.status == HTTPStatus.OK
+    assert resp.headers["Content-Type"] == "image/jpeg"
+    assert resp.headers["Cache-Control"] == "private, max-age=3600"
+    assert await resp.read() == b"\xff\xd8jpeg"
+    assert (await client.get(f"{url}/gone")).status == HTTPStatus.NOT_FOUND
+    assert (await client.get(f"{url}/not_an.id")).status == HTTPStatus.NOT_FOUND  # only ids, nothing else on the robot
+    for bad in ("busy", "text", "down"):
+        assert (await client.get(f"{url}/{bad}")).status == HTTPStatus.BAD_GATEWAY
+
+    # A robot without them, or with the camera off in its options: none.
+    entry.runtime_data.coordinator.capabilities.discard("ObstacleImagesCapability")
+    assert (await client.get(f"{url}/0f1e2d3c-aaaa")).status == HTTPStatus.NOT_FOUND
+    entry.runtime_data.coordinator.capabilities.add("ObstacleImagesCapability")
+    hass.config_entries.async_update_entry(entry, options={CONF_CAMERA: False})
+    assert (await client.get(f"{url}/0f1e2d3c-aaaa")).status == HTTPStatus.FORBIDDEN
+
+
 async def test_camera_needs_login_and_read_access(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_client_no_auth, hass_client, hass_admin_user
 ) -> None:
     entry = await _setup(hass, aioclient_mock, camera=True)
     anonymous = await hass_client_no_auth()
     assert (await anonymous.get(f"/api/{DOMAIN}/camera/vacuum.dreame_x10")).status == HTTPStatus.UNAUTHORIZED
+    photo = f"/api/{DOMAIN}/obstacle_photo/vacuum.dreame_x10/0f1e2d3c-aaaa"
+    assert (await anonymous.get(photo)).status == HTTPStatus.UNAUTHORIZED
     hass_admin_user.groups = []
     hass_admin_user.mock_policy({"entities": {"entity_ids": {"sensor.dreame_x10_state": True}}})
     assert entry.state is ConfigEntryState.LOADED
     client = await hass_client()
     assert (await client.get(f"/api/{DOMAIN}/camera/vacuum.dreame_x10")).status == HTTPStatus.FORBIDDEN
+    assert (await client.get(photo)).status == HTTPStatus.FORBIDDEN
 
 
 # The config flow.

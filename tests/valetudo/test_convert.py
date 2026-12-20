@@ -59,6 +59,7 @@ def test_whole_map() -> None:
             "confidence": 96,
             "source": "camera",
             "ignored": False,
+            "photo": "0f1e2d3c-aaaa",
         }
     ]
     assert pose["furniture"] == [] and pose["new_cells"] == []
@@ -98,6 +99,7 @@ def test_odd_maps() -> None:
     assert empty.pose_part["robot"] is None and empty.pose_part["dock"] is None
     assert empty.pose_part["obstacles"][0]["type"] == "obstacle"
     assert empty.pose_part["obstacles"][0]["confidence"] is None
+    assert empty.pose_part["obstacles"][0]["photo"] is None  # no photo of it
     # No robot: it's drawn on the dock. A zone with too few points is dropped.
     m = vmap()
     m["entities"] = [e for e in m["entities"] if e["type"] != "robot_position"]

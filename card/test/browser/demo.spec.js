@@ -1196,3 +1196,38 @@ test('Cancel drops what was drawn, and a robot without them has no button', asyn
   await open(page, '&house=flat&restrictions=0');
   await expect(card.locator('[data-restrict]')).toBeHidden();
 });
+
+test('an obstacle\'s photo: a tap on its tag shows the picture the robot took, and it goes with the drawer', async ({ page }) => {
+  const errors = await open(page, '&view=plan');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await page.evaluate(() => { const { sim, card } = window.demo; sim.clean(Object.keys(card._map.rooms).map(Number)); });
+  await run(page, 600);
+  const tag = card.locator('.thing').first();
+  await expect(tag).toBeVisible();
+  const name = await tag.textContent();
+  const r = await tag.boundingBox();
+  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+  const photo = card.locator('.panel .photo');
+  await expect(photo).toBeVisible();
+  await expect(photo).toHaveAttribute('alt', `The robot's photo of the ${name}`);
+  // A picture, not one flat colour: the demo draws the house from in front of the obstacle.
+  const colours = await photo.evaluate(async (img) => {
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data, seen = new Set();
+    for (let i = 0; i < d.length; i += 4 * 97) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+    return { seen: seen.size, w: c.width };
+  });
+  expect(colours.w).toBe(672);
+  expect(colours.seen).toBeGreaterThan(20);
+  await card.locator('.panel .cancel').click();
+  await expect(photo).toBeHidden();
+  // An obstacle with no photo: the drawer without one.
+  await page.evaluate(() => { const { card } = window.demo; card._offerObstacle({ ...card._map.obstacles[0], photo: null }); });
+  await expect(card.locator('.panel .msg')).toBeVisible();
+  await expect(photo).toBeHidden();
+  expect(errors).toEqual([]);
+});

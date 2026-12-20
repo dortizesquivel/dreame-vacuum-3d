@@ -135,6 +135,7 @@
     async callWS(msg) {
       // The demo's robot has no camera: ?camera shows the house from the robot's eye (robotEye below);
       // ?camera=none asks a relay that answers 404, and the card's camera says why there's no picture.
+      if (msg.type === 'auth/sign_path' && msg.path.includes('/obstacle_photo/')) return { path: robotPhoto(decodeURIComponent(msg.path.split('/').pop())) };
       if (msg.type === 'auth/sign_path') {
         return { path: q.get('camera') === 'none' ? msg.path.replace('/api/dreame_vacuum_3d/camera/', './no-camera/') : './robot-eye' };
       }
@@ -177,6 +178,24 @@
   });
 
   const card = document.createElement('dreame-vacuum-3d-card');
+
+  // An obstacle's photo, as the robot would take it: the house from 60 cm in front of it, looking at it.
+  function robotPhoto(id) {
+    const i = Number(id.replace('obstacle-', '')), t = sim.found[i], scene = card._scene;
+    if (!t || !scene?.xf) throw { code: 'not_found', message: 'No photo of that obstacle' };
+    const robot = scene.robot, was = { p: robot.position.clone(), r: robot.rotation.y, v: robot.visible };
+    const [cx, cz] = scene.xf.point(...card._map.dock), [ox, oz] = scene.xf.point(t.x, t.y);
+    const d = Math.hypot(cx - ox, cz - oz) || 1, step = Math.min(0.6, d);   // from the dock's side, where it came from
+    robot.position.set(ox + ((cx - ox) / d) * step, scene.xf.floor, oz + ((cz - oz) / d) * step);
+    robot.rotation.y = Math.atan2(ox - robot.position.x, oz - robot.position.z);
+    robot.visible = true;
+    const canvas = document.createElement('canvas');
+    canvas.width = 672; canvas.height = 504;   // the X10+'s photos' size
+    scene.drawEye(canvas.getContext('2d'), { picture: true, tilt: 20 });
+    robot.position.copy(was.p); robot.rotation.y = was.r; robot.visible = was.v;
+    scene.dirty = true;
+    return canvas.toDataURL('image/jpeg', 0.85);
+  }
   const model = config.model ? { ...config.model, url: new URL(config.model.url, house).href } : null;
   let futuristic = q.get('style') === 'futuristic', withModel = !!model && q.get('model') !== '0', effects = q.get('effects') !== '0';
   const setConfig = () => card.setConfig({
