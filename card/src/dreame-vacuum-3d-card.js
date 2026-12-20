@@ -498,10 +498,7 @@ class DreameVacuum3DCard extends HTMLElement {
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
       camera: $('[data-camera]') };
-    this._camera = new LiveCamera(this._els.viewport, {
-      hass: () => this._hass, entity: () => this._config?.entity, t: (key) => this._t(key), onToggle: () => this._renderButtons(),
-    });
-    this._els.camera.addEventListener('click', () => this._camera.toggle());
+    this._els.camera.addEventListener('click', () => this._camera?.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
       this._view = b.dataset.view;
       this._follow = false;
@@ -606,8 +603,17 @@ class DreameVacuum3DCard extends HTMLElement {
     const newView = c.view !== this._configView;   // else the view stays the one the person chose
     if (newView) this._view = this._configView = c.view;
     this._els.title.hidden = c.title === false || c.title === '';
+    // The camera's panel only exists with camera: true.
     this._els.camera.hidden = !c.camera;
-    if (!c.camera) this._camera.toggle(false);
+    if (c.camera && !this._camera) {
+      this._camera = new LiveCamera(this._els.viewport, {
+        hass: () => this._hass, entity: () => this._config?.entity, t: (key) => this._t(key), onToggle: () => this._renderButtons(),
+      });
+      this._camera.setOnScreen(this.isConnected);
+    } else if (!c.camera && this._camera) {
+      this._camera.dispose();
+      this._camera = null;
+    }
     this._renderButtons();
     this._renderRoutines();
     this._status(this._noWebgl ? this._t('noWebgl') : !c.entity ? this._t('noEntity') : this._map ? '' : this._t('waiting'));
