@@ -742,7 +742,20 @@ async def test_options_camera(hass: HomeAssistant, aioclient_mock: AiohttpClient
     assert result["step_id"] == "valetudo"
     result = await hass.config_entries.options.async_configure(result["flow_id"], {CONF_CAMERA: True})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {CONF_CAMERA: True}
+    # The AI stays off (no AI task); its other options take their defaults.
+    assert entry.options == {
+        CONF_CAMERA: True,
+        "ai_notify": [],
+        "ai_inventory": False,
+        "ai_pet_zones": True,
+        "ai_lead": 30,
+    }
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_CAMERA: True, "ai_task": "ai_task.home", "ai_notify": ["mobile_app_phone"]}
+    )
+    assert entry.options["ai_task"] == "ai_task.home" and entry.options["ai_notify"] == ["mobile_app_phone"]
 
 
 # The client on its own.

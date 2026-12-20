@@ -13,8 +13,10 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
-from ..const import DOMAIN
+from ..const import CONF_AI_TASK, DOMAIN
 from ..live_map import MAP_LISTENERS
+from . import assist
+from .ai import ValetudoAI
 from .client import ValetudoAuthError, ValetudoClient, ValetudoError
 from .coordinator import ValetudoCoordinator
 from .history import ValetudoHistory
@@ -36,6 +38,7 @@ class ValetudoRuntimeData:
     coordinator: ValetudoCoordinator
     map: ValetudoLiveMap
     history: ValetudoHistory
+    ai: ValetudoAI
 
 
 def client_for(hass: HomeAssistant, data: dict[str, Any]) -> ValetudoClient:
@@ -69,10 +72,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         listeners,
         lambda: coordinator.data.presets.get("operation_mode"),
         room_edits="MapSegmentEditCapability" in capabilities,
+        ai_on=lambda: bool(entry.options.get(CONF_AI_TASK)),
     )
     history = ValetudoHistory(hass, coordinator, client, lambda: live_map.message, history_store(hass, entry))
     await history.async_load()
-    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history)
+    ai = ValetudoAI(hass, entry, coordinator, client, live_map, history, ai_store(hass, entry))
+    await ai.async_load()
+    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history, ai)
 
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
@@ -87,6 +93,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(live_map.start())
     entry.async_on_unload(history.start())
     entry.async_on_unload(live_map.listen(history.on_map))
+    entry.async_on_unload(ai.start())
+    entry.async_on_unload(assist.register(hass, entry.entry_id, entry.title, ai))
     entry.async_create_background_task(hass, coordinator.run_events(), "dreame_vacuum_3d valetudo state")
     entry.async_on_unload(coordinator.stop)
     return True
@@ -95,6 +103,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 def history_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
     """Where the cleanings are kept; the cloud backend's history is in a file of the same name."""
     return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.history")
+
+
+def ai_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
+    """What the AI saw (the pictures are beside it, see pictures.py)."""
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.ai")
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

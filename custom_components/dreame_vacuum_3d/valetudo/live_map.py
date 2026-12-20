@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 import logging
+import math
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
 
 from .client import ValetudoClient, ValetudoError, wait_or_stop
-from .convert import Converted, convert, path_update
+from .convert import X0, Y0, Converted, convert, path_update
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -30,12 +31,14 @@ class ValetudoLiveMap:
         listeners: list[Listener],
         operation_mode: Callable[[], str | None],
         room_edits: bool = False,
+        ai_on: Callable[[], bool] = lambda: False,
     ) -> None:
         self._hass = hass
         self._client = client
         self._listeners = listeners
         self._operation_mode = operation_mode
         self._room_edits = room_edits  # the robot merges and splits rooms: the card offers it
+        self._ai_on = ai_on  # the AI is on (docs/AI.md): the card asks it about obstacles and rooms
         self._stop = asyncio.Event()
         self._frame = 0
         self._last: Converted | None = None
@@ -45,6 +48,19 @@ class ValetudoLiveMap:
     def rooms(self) -> dict[str, dict[str, Any]]:
         """The current rooms by id, as the card gets them."""
         return self._last.rooms_part["rooms"] if self._last else {}
+
+    def room_at(self, x: float, y: float) -> int | None:
+        """The id of the room a point (map mm) is in, if any."""
+        if self._last is None:
+            return None
+        size = self._last.rooms_part["grid"]["size"]
+        return self._last.segment_at.get((math.floor((x + X0) / size), math.floor((Y0 - y) / size)))
+
+    def room_name(self, room: int | None) -> str | None:
+        """A room's name (its id when it has none); None for no room."""
+        if room is None:
+            return None
+        return (self.rooms.get(str(room)) or {}).get("name") or str(room)
 
     def listen(self, cb: Listener) -> Callable[[], None]:
         """Call cb with each message the cards get; returns the function that stops it."""
@@ -84,6 +100,8 @@ class ValetudoLiveMap:
             return
         if self._room_edits:
             new.rooms_part["room_edits"] = True
+        if self._ai_on():
+            new.rooms_part["ai"] = True
         self._apply(new)
 
     @callback

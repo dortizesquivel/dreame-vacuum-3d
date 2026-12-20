@@ -27,6 +27,8 @@ from homeassistant.core import callback
 from homeassistant.data_entry_flow import AbortFlow
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     SelectSelector,
@@ -37,6 +39,11 @@ import voluptuous as vol
 
 from .const import (
     BACKEND_VALETUDO,
+    CONF_AI_INVENTORY,
+    CONF_AI_LEAD,
+    CONF_AI_NOTIFY,
+    CONF_AI_PET_ZONES,
+    CONF_AI_TASK,
     CONF_AUTH,
     CONF_BACKEND,
     CONF_CAMERA,
@@ -45,6 +52,7 @@ from .const import (
     CONF_DID,
     CONF_NOTIFY,
     COUNTRIES,
+    DEFAULT_AI_LEAD,
     DEFAULT_COEXIST,
     DEFAULT_CONSUMABLE_THRESHOLD,
     DOMAIN,
@@ -463,10 +471,7 @@ class DreameVacuum3DOptionsFlow(OptionsFlow):
 
         options = self.config_entry.options
         if self.config_entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
-            return self.async_show_form(
-                step_id="valetudo",
-                data_schema=vol.Schema({vol.Required(CONF_CAMERA, default=options.get(CONF_CAMERA, False)): bool}),
-            )
+            return self.async_show_form(step_id="valetudo", data_schema=self._valetudo_schema(options))
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -493,4 +498,25 @@ class DreameVacuum3DOptionsFlow(OptionsFlow):
                     ),
                 }
             ),
+        )
+
+    def _valetudo_schema(self, options: Mapping[str, Any]) -> vol.Schema:
+        """The camera, and the AI (docs/AI.md): which AI task, where its messages go, what it does."""
+        notify = sorted(s for s in self.hass.services.async_services_for_domain("notify") if s != "send_message")
+        task = options.get(CONF_AI_TASK)
+        return vol.Schema(
+            {
+                vol.Required(CONF_CAMERA, default=options.get(CONF_CAMERA, False)): bool,
+                vol.Optional(CONF_AI_TASK, description={"suggested_value": task} if task else None): EntitySelector(
+                    EntitySelectorConfig(domain="ai_task")
+                ),
+                vol.Optional(CONF_AI_NOTIFY, default=list(options.get(CONF_AI_NOTIFY, []))): SelectSelector(
+                    SelectSelectorConfig(options=notify, multiple=True, custom_value=True)
+                ),
+                vol.Required(CONF_AI_INVENTORY, default=options.get(CONF_AI_INVENTORY, False)): bool,
+                vol.Required(CONF_AI_PET_ZONES, default=options.get(CONF_AI_PET_ZONES, True)): bool,
+                vol.Required(CONF_AI_LEAD, default=options.get(CONF_AI_LEAD, DEFAULT_AI_LEAD)): NumberSelector(
+                    NumberSelectorConfig(min=0, max=240, step=5, unit_of_measurement="min")
+                ),
+            }
         )

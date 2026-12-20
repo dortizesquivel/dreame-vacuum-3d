@@ -1,7 +1,7 @@
 {
   "domain": "dreame_vacuum_3d",
   "name": "Dreame Vacuum 3D",
-  "after_dependencies": ["lovelace"],
+  "after_dependencies": ["ai_task", "conversation", "ffmpeg", "lovelace", "media_source"],
   "codeowners": ["@dortizesquivel"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "websocket_api"],
