@@ -2,6 +2,17 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.4.0 - 2026-12-20
+
+- feat(valetudo): an AI looks at the robot's pictures, and the card shows the room it leaves around obstacles (#57) (c9a4c5f)
+- feat(card): merge two rooms, or split one along a line drawn across it (#56) (3b1a9b9)
+- feat(valetudo): record each cleaning in Home Assistant, for the card's history (#55) (a48bef4)
+- feat(valetudo): a tap on an obstacle shows the photo the robot took of it (#54) (b3adaa1)
+- fix(cloud): get the X10+'s stored maps from get_interim_file_url (#51) (8f13189)
+- feat(valetudo): merge and split rooms (#53) (7a3ce8c)
+- feat(card): draw and delete no-go zones, no-mop zones and virtual walls (#52) (a250ddc)
+- feat(valetudo): no-go zones, no-mop zones and virtual walls, drawn and set (#50) (908e767)
+
 ## v0.3.0 - 2026-12-20
 
 - feat(valetudo): the robot's voice in your language, its volume and a speaker test (#49) (1fe61b5)
