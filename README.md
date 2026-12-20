@@ -85,6 +85,7 @@ A robot rooted with [Valetudo](https://valetudo.cloud) no longer talks to Xiaomi
     url: https://github.com/dortizesquivel/dreame-voice-pack-es/raw/main/voice_es.tar.gz
     md5: 8c3a8b5b12c2648c20fd91b7aa75d0c7
   ```
+- **Merge and split rooms with Valetudo**: pick two rooms to merge them, or one to split it along a line you draw.
 - **Cleaning history with Valetudo**: Home Assistant records each cleaning (time, area, rooms and path), so replays and the coverage work without the cloud.
 - **Obstacle photos**: a tap on an obstacle shows the photo the robot took of it. It comes from the robot through Home Assistant and stays at home.
 - **No-go zones, no-mop zones and virtual walls** on the floor, in 3D and over the camera's picture. Draw and delete them in the card (the no-entry button), or set them with the `vacuum_set_restricted_zone` service (see [docs/VALETUDO.md](docs/VALETUDO.md#no-go-zones-and-virtual-walls)).

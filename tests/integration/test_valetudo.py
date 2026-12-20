@@ -370,6 +370,7 @@ async def test_map_over_websocket(hass: HomeAssistant, aioclient_mock: AiohttpCl
     first = (await client.receive_json())["event"]
     assert first["rooms"]["1"]["name"] == "Kitchen"
     assert first["dock"] and first["robot"] and first["frame_id"] == 1
+    assert first["room_edits"] is True  # the card offers merging and splitting rooms
 
     live_map = entry.runtime_data.map
     await live_map.update(vmap(path=[550, 520, 560, 520, 570, 520]))

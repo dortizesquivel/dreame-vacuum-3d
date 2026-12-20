@@ -71,6 +71,8 @@ const STRINGS = {
     restrictCount: '{no_go} no-go, {no_mop} no-mop, {walls} walls', restrictPicked: '{kind} picked',
     deleteIt: 'Delete', save: 'Save to the robot', saved: 'Saved: the robot keeps to them now', undoChange: 'Undo',
     saveFailed: 'Could not save them: {error}',
+    merge: 'Merge them', mergeHow: '{a} and {b} become one room, {a}', split: 'Split it',
+    splitHow: 'Draw a line across {room}, from wall to wall', splitHere: 'Split {room}', editFailed: 'The robot could not do it: {error}',
     undo: 'Undo the last zone', maxZones: 'At most {n} zones', rooms: 'In this order: {rooms}', cleanRooms: 'Clean {n} rooms',
     history: 'Past cleanings', noHistory: 'No cleanings yet', lastCleanings: 'Last cleanings: tap one to watch it again',
     coverage: 'Coverage', live: 'Live', replaying: 'Replaying {when}, ×{speed}', replayed: 'Replayed {when}',
@@ -108,6 +110,8 @@ const STRINGS = {
     restrictCount: '{no_go} prohibidas, {no_mop} sin fregar, {walls} paredes', restrictPicked: '{kind} seleccionada',
     deleteIt: 'Borrar', save: 'Guardar en el robot', saved: 'Guardado: el robot ya las respeta', undoChange: 'Deshacer',
     saveFailed: 'No se han podido guardar: {error}',
+    merge: 'Unirlas', mergeHow: '{a} y {b} pasan a ser una sola habitación, {a}', split: 'Dividirla',
+    splitHow: 'Dibuja una línea que cruce {room} de pared a pared', splitHere: 'Dividir {room}', editFailed: 'El robot no ha podido: {error}',
     undo: 'Deshacer la última zona', maxZones: 'Como mucho {n} zonas', rooms: 'En este orden: {rooms}', cleanRooms: 'Limpiar {n} habitaciones',
     history: 'Limpiezas anteriores', noHistory: 'Aún no hay limpiezas', lastCleanings: 'Últimas limpiezas: toca una para verla otra vez',
     coverage: 'Cobertura', live: 'En directo', replaying: 'Repitiendo {when}, ×{speed}', replayed: 'Repetida {when}',
@@ -623,8 +627,8 @@ class DreameVacuum3DCard extends HTMLElement {
     s.onZone = (rect) => this._offerZone(rect);
     s.onPoint = (at) => this._offerPoint(at);
     s.onObstacleTap = (o) => this._offerObstacle(o);
-    s.onRestriction = (kind, shape) => this._addRestriction(kind, shape);
-    s.onRestrictTap = (at) => this._pickRestriction(at);
+    s.onRestriction = (kind, shape) => (this._split ? this._splitLine(shape) : this._addRestriction(kind, shape));
+    s.onRestrictTap = (at) => { if (!this._split) this._pickRestriction(at); };
     s.onModelError = (err) => this._status(this._t('modelError', { error: err.message }));
     this._configureScene();
     s.setView(this._view, true);
@@ -1498,6 +1502,12 @@ class DreameVacuum3DCard extends HTMLElement {
       this._scene?.setZoneMode(false);
       if (this._root) this._renderButtons();
     }
+    if (this._split) {
+      this._split = null;
+      this._scene?.setRestrictMode(null);
+      this._scene?.setRestrictions(null);
+      if (this._els) this._els.clean.disabled = false;
+    }
     if (id == null && this._restrict) {
       this._restrict = null;
       this._scene?.setRestrictMode(null);
@@ -1538,6 +1548,60 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     cancel.textContent = this._t('cancel');
     this._offerSettings();
+    this._offerRoomEdits();
+  }
+
+  /** On a robot that can (Valetudo), two rooms picked can be merged, and one split along a line drawn across it. */
+  _offerRoomEdits() {
+    const picked = this._picked ?? [], { second, msg } = this._els;
+    if (!this._map?.room_edits || !picked.length || picked.length > 2) return;
+    const name = (r) => this._map.rooms[r]?.name ?? `#${r}`;
+    second.hidden = false;
+    second.disabled = false;
+    if (picked.length === 2) {
+      second.textContent = this._t('merge');
+      this._second = () => {
+        msg.textContent = this._t('mergeHow', { a: name(picked[0]), b: name(picked[1]) });
+        this._roomEdit('vacuum_merge_segments', { segments: picked.map(Number) });
+      };
+    } else {
+      second.textContent = this._t('split');
+      this._second = () => this._startSplit(picked[0]);
+    }
+  }
+
+  _startSplit(room) {
+    const { msg, clean, second } = this._els;
+    const name = this._map.rooms[room]?.name ?? `#${room}`;
+    this._split = { room, line: null };
+    this._scene?.setRestrictMode('wall');
+    msg.textContent = this._t('splitHow', { room: name });
+    clean.textContent = this._t('splitHere', { room: name });
+    clean.disabled = true;
+    second.hidden = true;
+    this._els.tune.hidden = true;
+    this._els.opts.hidden = true;
+  }
+
+  _splitLine(line) {
+    this._split.line = line;
+    this._scene?.setRestrictions({ walls: [line], no_go: [], no_mop: [] });
+    this._els.clean.disabled = false;
+  }
+
+  /** Ask the robot to merge or split rooms; the map it sends next shows them. Done, the panel closes. */
+  async _roomEdit(service, data) {
+    const { msg, clean, second } = this._els;
+    clean.disabled = second.disabled = true;
+    try {
+      await this._hass.callService(DOMAIN, service, data, { entity_id: this._config.entity });
+      this._pick(null);
+    } catch (err) {
+      msg.dataset.error = 'true';
+      msg.textContent = this._t('editFailed', { error: err?.message ?? String(err) });
+    } finally {
+      clean.disabled = second.disabled = false;
+    }
   }
 
   /** On an offer to clean, the settings it will clean with, as a button that opens them. */
@@ -1548,6 +1612,10 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   async _clean() {
+    if (this._split) {
+      if (this._split.line) await this._roomEdit('vacuum_split_segments', { segment: Number(this._split.room), line: this._split.line });
+      return;
+    }
     if (this._restrict) { await this._saveRestrictions(); return; }
     if (this._obstacle) { await this._ignoreObstacle(); return; }
     if (this._point) { await this._cleanSpot(); return; }

@@ -29,11 +29,13 @@ class ValetudoLiveMap:
         client: ValetudoClient,
         listeners: list[Listener],
         operation_mode: Callable[[], str | None],
+        room_edits: bool = False,
     ) -> None:
         self._hass = hass
         self._client = client
         self._listeners = listeners
         self._operation_mode = operation_mode
+        self._room_edits = room_edits  # the robot merges and splits rooms: the card offers it
         self._stop = asyncio.Event()
         self._frame = 0
         self._last: Converted | None = None
@@ -80,6 +82,8 @@ class ValetudoLiveMap:
         except ValueError as err:
             _LOGGER.debug("Skipping a Valetudo map: %s", err)
             return
+        if self._room_edits:
+            new.rooms_part["room_edits"] = True
         self._apply(new)
 
     @callback
