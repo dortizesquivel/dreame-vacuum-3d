@@ -21,7 +21,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, flush_store
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 import voluptuous as vol
 
@@ -30,10 +30,12 @@ from custom_components.dreame_vacuum_3d.diagnostics import async_get_config_entr
 from custom_components.dreame_vacuum_3d.valetudo import (
     client as client_module,
     coordinator as coordinator_module,
+    history as history_module,
     live_map as live_map_module,
     voice as voice_module,
 )
 from custom_components.dreame_vacuum_3d.valetudo.client import ValetudoClient, ValetudoError, parse_sse
+from custom_components.dreame_vacuum_3d.valetudo.coordinator import ValetudoState
 from tests.valetudo.fake import BASE, HOST, RESTRICTIONS, SYSTEM_ID, attributes, mock_robot, sse, vmap
 
 CAP = f"{BASE}/robot/capabilities"
@@ -377,6 +379,86 @@ async def test_map_over_websocket(hass: HomeAssistant, aioclient_mock: AiohttpCl
     assert (await client.receive_json())["result"] == {"cleanings": []}
     await client.send_json_auto_id({"type": f"{DOMAIN}/history/path", "entity_id": "vacuum.dreame_x10", "start": 1})
     assert (await client.receive_json())["error"]["code"] == "not_found"
+
+
+async def test_history_records_cleanings(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_ws_client, hass_storage, monkeypatch
+) -> None:
+    entry = await _setup(hass, aioclient_mock)
+    coordinator, live_map, history = (
+        entry.runtime_data.coordinator,
+        entry.runtime_data.map,
+        entry.runtime_data.history,
+    )
+    changes: list[int] = []
+    history.listen(lambda: changes.append(len(history.cleanings)))
+
+    async def robot(status: str, **extra: Any) -> None:
+        coordinator.async_set_updated_data(ValetudoState.from_attributes(attributes(status, **extra)))
+        await hass.async_block_till_done()
+
+    # Room 2 cleaned: the robot (in room 1, on its way) is asked for room 2.
+    await robot("cleaning")
+    await live_map.update(vmap(active=True, path=[550, 520, 560, 520, 570, 520]))
+    await robot("returning")
+    await robot("docked")
+    [first] = history.cleanings
+    assert first == {
+        "start": first["start"],
+        "duration": 25,
+        "area": 25.0,
+        "completed": True,
+        "file": "local",
+        "rooms": [2],
+        "map_id": 7,
+    }
+    assert changes == [1]
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": f"{DOMAIN}/history", "entity_id": "vacuum.dreame_x10"})
+    [listed] = (await client.receive_json())["result"]["cleanings"]
+    assert listed["has_map"] is True and listed["rooms"] == [2]
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/history/path", "entity_id": "vacuum.dreame_x10", "start": first["start"]}
+    )
+    replay = (await client.receive_json())["result"]
+    assert replay["map_id"] == 7 and replay["rooms"] == [2]
+    assert replay["path"] == [{"mode": "vacuum", "points": [[-27268, 27572], [-27168, 27572], [-27068, 27572]]}]
+
+    # A whole-house cleaning cut short by an error, on a robot without statistics: the clock's time, no area.
+    coordinator.capabilities.discard("CurrentStatisticsCapability")
+    monkeypatch.setattr(history_module, "KEEP", 1)
+    later = first["start"] + 120
+    monkeypatch.setattr(history_module, "time", SimpleNamespace(time=lambda: later))
+    await robot("cleaning")
+    await live_map.update(vmap())
+    await robot("error", error="Wheel stuck")
+    await robot("idle")
+    [second] = history.cleanings
+    assert second["start"] == later
+    assert (second["duration"], second["area"], second["completed"], second["rooms"]) == (0, None, False, [1])
+    assert await history.path(first["start"]) is None  # gone with its cleaning
+
+    # A start that came to nothing (no path, under a minute) isn't kept; neither is anything while it's docked.
+    live_map.message = None
+    await robot("cleaning")
+    await robot("docked")
+    history.on_map({"room": 1})
+    assert history.cleanings == [second]
+
+    # Kept in .storage: back after a reload.
+    await flush_store(history._store)
+    assert hass_storage[f"{DOMAIN}.{entry.entry_id}.history"]["data"]["cleanings"] == [second]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.history.cleanings == [second]
+    assert (await entry.runtime_data.history.path(second["start"]))["path"]
+
+
+def test_history_thins_long_paths(monkeypatch) -> None:
+    monkeypatch.setattr(history_module, "MAX_POINTS", 4)
+    strokes = [{"mode": "vacuum", "points": [[i, 0] for i in range(9)]}, {"mode": "mop", "points": []}]
+    assert history_module._thin(strokes) == [{"mode": "vacuum", "points": [[0, 0], [3, 0], [6, 0], [8, 0]]}]
 
 
 async def test_streams_push_state_and_maps(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:

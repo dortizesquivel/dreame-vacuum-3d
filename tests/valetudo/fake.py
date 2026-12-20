@@ -26,6 +26,7 @@ CAPABILITIES = [
     "CombinedVirtualRestrictionsCapability",
     "ObstacleImagesCapability",
     "MapSegmentEditCapability",
+    "CurrentStatisticsCapability",
 ]
 PRESETS = {
     "FanSpeedControlCapability": ["low", "medium", "high", "max"],
@@ -175,3 +176,8 @@ def mock_robot(
     aioclient_mock.get(f"{BASE}/robot/capabilities/SpeakerVolumeControlCapability", json={"volume": 90})
     aioclient_mock.get(f"{BASE}/robot/capabilities/VoicePackManagementCapability", json=voice(language, voice_status))
     aioclient_mock.get(f"{BASE}/robot/capabilities/CombinedVirtualRestrictionsCapability", json=RESTRICTIONS)
+    # The last cleaning: 25 min, 25 m² (Valetudo gives seconds and cm²).
+    aioclient_mock.get(
+        f"{BASE}/robot/capabilities/CurrentStatisticsCapability",
+        json=[{"type": "time", "value": 1500}, {"type": "area", "value": 250000}],
+    )
