@@ -156,6 +156,10 @@ def _timezone() -> str:
     return f"GMT{'+' if offset >= 0 else '-'}{abs(offset) // 60:02d}:{abs(offset) % 60:02d}"
 
 
+class _NotServed(Exception):
+    """The cloud doesn't serve that kind of file for that model (code -8)."""
+
+
 class XiaomiCloud:
     """One Xiaomi account on one server region.
 
@@ -183,6 +187,7 @@ class XiaomiCloud:
         self._pending: _Login | None = None
         self._lock = asyncio.Lock()
         self._v2_file_models: set[str] = set()
+        self._interim_only_models: set[str] = set()  # models whose stored files only get_interim_file_url serves
         self._user_agent = f"Android-7.1.1-1.0.0-ONEPLUS A3010-136-{self._client_id} APP/xiaomi.smarthome APPV/62830"
         if locale is None:
             locale = getlocale()[0]
@@ -368,12 +373,25 @@ class XiaomiCloud:
         return _dicts((await self._api("user/get_user_device_data", params)).get("result"))
 
     async def file_url(self, object_name: str, *, model: str = "") -> str | None:
-        """Return a download URL for a stored file (a map), None if there's none."""
-        return await self._file_url("home/getfileurl", "_v3", object_name, model)
+        """Return a download URL for a stored file (a map), None if there's none.
+
+        Some models' files (the X10+'s, dreame.vacuum.p2114a) only come from get_interim_file_url: getfileurl
+        answers -8 for them. Then that one is asked, now and from then on for that model.
+        """
+        if model and model in self._interim_only_models:
+            return await self.interim_file_url(object_name, model=model)
+        try:
+            return await self._file_url("home/getfileurl", "_v3", object_name, model)
+        except _NotServed:
+            self._interim_only_models.add(model)
+            return await self.interim_file_url(object_name, model=model)
 
     async def interim_file_url(self, object_name: str, *, model: str = "") -> str | None:
         """Return a download URL for a file still being written (the live map), None if there's none."""
-        return await self._file_url("v2/home/get_interim_file_url", "_pro", object_name, model)
+        try:
+            return await self._file_url("v2/home/get_interim_file_url", "_pro", object_name, model)
+        except _NotServed:
+            return None
 
     async def download(self, url: str) -> bytes | None:
         """Download a file URL; None if it doesn't exist (404)."""
@@ -475,9 +493,11 @@ class XiaomiCloud:
         result = reply.get("result")
         if isinstance(result, dict) and result.get("url"):
             return result["url"]
-        if v3 and reply.get("code") == -8:
-            self._v2_file_models.add(model)
-            return await self._file_url(path, v3_suffix, object_name, model)
+        if reply.get("code") == -8:
+            if v3:
+                self._v2_file_models.add(model)
+                return await self._file_url(path, v3_suffix, object_name, model)
+            raise _NotServed
         return None
 
     async def _result(self, path: str, params: Any) -> dict[str, Any]:
