@@ -23,11 +23,39 @@ CAPABILITIES = [
     "SpeakerVolumeControlCapability",
     "SpeakerTestCapability",
     "VoicePackManagementCapability",
+    "CombinedVirtualRestrictionsCapability",
 ]
 PRESETS = {
     "FanSpeedControlCapability": ["low", "medium", "high", "max"],
     "WaterUsageControlCapability": ["low", "medium", "high"],
     "OperationModeControlCapability": ["mop", "vacuum", "vacuum_and_mop"],
+}
+
+
+# What the robot has: a wall and one zone of each kind (Valetudo's coordinates, cm, y down).
+RESTRICTIONS: dict[str, Any] = {
+    "__class": "ValetudoVirtualRestrictions",
+    "virtualWalls": [{"points": {"pA": {"x": 600, "y": 500}, "pB": {"x": 600, "y": 550}}}],
+    "restrictedZones": [
+        {
+            "points": {
+                "pA": {"x": 500, "y": 500},
+                "pB": {"x": 520, "y": 500},
+                "pC": {"x": 520, "y": 510},
+                "pD": {"x": 500, "y": 510},
+            },
+            "type": "regular",
+        },
+        {
+            "points": {
+                "pA": {"x": 520, "y": 500},
+                "pB": {"x": 540, "y": 500},
+                "pC": {"x": 540, "y": 510},
+                "pD": {"x": 520, "y": 510},
+            },
+            "type": "mop",
+        },
+    ],
 }
 
 
@@ -77,6 +105,19 @@ def vmap(*, path: list[float] | None = None, kitchen: str = "Kitchen", active: b
                 "__class": "PolygonMapEntity",
                 "type": "active_zone",
                 "points": [500, 500, 550, 500, 550, 530, 500, 530],
+                "metaData": {},
+            },
+            {"__class": "LineMapEntity", "type": "virtual_wall", "points": [600, 500, 600, 550], "metaData": {}},
+            {
+                "__class": "PolygonMapEntity",
+                "type": "no_go_area",
+                "points": [500, 500, 520, 500, 520, 510, 500, 510],
+                "metaData": {},
+            },
+            {
+                "__class": "PolygonMapEntity",
+                "type": "no_mop_area",
+                "points": [520, 500, 540, 500, 540, 510, 520, 510],
                 "metaData": {},
             },
         ],
@@ -131,3 +172,4 @@ def mock_robot(
     aioclient_mock.put(f"{BASE}/robot/capabilities/BasicControlCapability", text="")
     aioclient_mock.get(f"{BASE}/robot/capabilities/SpeakerVolumeControlCapability", json={"volume": 90})
     aioclient_mock.get(f"{BASE}/robot/capabilities/VoicePackManagementCapability", json=voice(language, voice_status))
+    aioclient_mock.get(f"{BASE}/robot/capabilities/CombinedVirtualRestrictionsCapability", json=RESTRICTIONS)

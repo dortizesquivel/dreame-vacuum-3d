@@ -62,7 +62,8 @@
     fetch(new URL('map.json', house)).then((r) => r.json()),
     fetch(new URL('config.json', house)).then((r) => (r.ok ? r.json() : {})).catch(() => ({})),
   ]);
-  const map = fromDump(dump);
+  // What the robot keeps to, as the integration sends it (?restrictions=0: none).
+  const map = { ...fromDump(dump), ...(q.get('restrictions') !== '0' && config.restrictions && { restrictions: config.restrictions }) };
   const sim = new Sim(map, config);
   const subs = new Set();
   const lang = q.get('lang') ?? 'en';

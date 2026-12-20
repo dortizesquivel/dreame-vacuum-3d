@@ -9,6 +9,11 @@
     { "type": "liquid_stain", "room": 2, "at": [-600, 900] }
   ],
   "new": { "room": 1, "at": [-1500, 1000] },
+  "restrictions": {
+    "walls": [[2200, -6950, 2200, -5900]],
+    "no_go": [[[8300, -6900], [9500, -6900], [9500, -5900], [8300, -5900]]],
+    "no_mop": [[[6000, -1500], [8000, -1500], [8000, 0], [6000, 0]]]
+  },
   "routines": [
     { "name": "After dinner", "rooms": ["Kitchen", "Living room"], "suction_level": 2 },
     { "rooms": ["Bedroom", "Bathroom"] }

@@ -54,6 +54,7 @@ Valetudo's map is in cm with the origin top-left and **y down**; the card's is t
 | `path` | every `path` entity, one stroke each; `mode` from the operation mode preset (`vacuum`, `mop`, `vacuum_and_mop` → `both`) |
 | `active` | segments with `metaData.active` |
 | `zones` | `active_zone` polygons as bounding boxes |
+| `restrictions` | `walls`: each `virtual_wall` as `[x0, y0, x1, y1]`; `no_go`, `no_mop`: each `no_go_area` and `no_mop_area` as its corners `[[x, y], …]`. In the rooms part: they change only when edited |
 | `obstacles` | `obstacle` entities: `type` from the label, `confidence` from its "(NN%)", `source` "camera", `code` the obstacle's index so the card can tap it (see "Obstacle photos") |
 | `room` | the room under the robot |
 | `map_id` | `metaData.vendorMapId` (1 if missing) |
@@ -100,6 +101,20 @@ The robot speaks with the sounds of a pack: `<id>.ogg` files (Ogg Vorbis, 16 kHz
   Then copy `voice_es.tar.gz` to `/config/dreame_vacuum_3d/` and call the service with `language: ES` and `file: dreame_vacuum_3d/voice_es.tar.gz`.
 - A voice cloned from a recording speaks with that person's voice: share a pack only when its voice isn't a real person's, or they agreed.
 
+## No-go zones and virtual walls
+
+The card draws what the robot keeps to: no-go zones red and no-mop zones purple on the floor (as Valetudo draws them), and each virtual wall as a low red fence. They are drawn over the camera's picture too.
+
+- **`dreame_vacuum_3d.vacuum_set_restricted_zone`**: `walls`, `zones` (no-go) and `no_mops`, each a list of `[x0, y0, x1, y1]` in the map's mm, the card's coordinates (a line's two ends, or a rectangle's two opposite corners). The names are Tasshack's. Each list given replaces the robot's of that kind, one left out stays as it is (Home Assistant reads them first), and `[]` removes them. Valetudo gets them all in one `PUT CombinedVirtualRestrictionsCapability`.
+  ```yaml
+  action: dreame_vacuum_3d.vacuum_set_restricted_zone
+  target:
+    entity_id: vacuum.robot
+  data:
+    zones: [[1200, -3400, 2400, -2600]]   # the dog's bowls
+  ```
+- Through Xiaomi's cloud the service says it isn't supported: draw them in the Xiaomi Home app.
+
 ## Live camera
 
 Valetudo's `DuststreamingCapability/stream` is an endless MPEG-TS response with MPEG-1 video (640×480, 30 fps, about 1 Mbit/s). Home Assistant's `stream` component only remuxes H.264/HEVC, and the card can't fetch the robot directly (another origin, basic auth). So:
@@ -115,13 +130,14 @@ Valetudo's `DuststreamingCapability/stream` is an endless MPEG-TS response with 
 
 Planned in order; each is its own pull request.
 
-1. **The backend and the live camera** (this document): the card works on a Valetudo robot, with the camera next to it.
-2. **Local cleaning history.** Valetudo keeps none: record each cleaning (start, duration, area, rooms, the path) in Home Assistant's storage when the robot goes from cleaning to docked, so the card's history, replays and coverage work as with the cloud.
-3. **Obstacle photos.** With the cloud they would mean uploading floor-level photos to Xiaomi (so not planned); with Valetudo they stay on the robot. Tapping an obstacle in the card shows its photo (`ObstacleImagesCapability/img/<id>`, through the same kind of relay as the camera).
-4. **What the robot knows, drawn over the video** (done: the obstacles and their names, the path, zones, and the camera's wedge in 3D; see Live camera). Next: no-go zones and virtual walls over the picture once the card draws them (5), and the lens's bend near the edges.
-5. **No-go zones, no-mop zones and virtual walls** drawn on the 3D floor (Valetudo sends them with the map).
-6. **Room edits through the existing services** (`rename_segment`, merge, split) mapped to `MapSegmentRenameCapability` and `MapSegmentEditCapability`.
-7. **Dock state badges** for the station (emptying, washing, drying) from `DockStatusStateAttribute`.
+1. **The backend and the live camera** (done): the card works on a Valetudo robot, with the camera next to it.
+2. **What the robot knows, drawn over the video** (done: the obstacles and their names, the path, zones, no-go zones and virtual walls, and the camera's wedge in 3D; see Live camera). Next: the lens's bend near the edges.
+3. **No-go zones, no-mop zones and virtual walls** (done: drawn on the 3D floor and over the video, and set with `vacuum_set_restricted_zone`).
+4. **Editing them in the card**: draw and delete zones and walls on the floor, then save them to the robot with that service.
+5. **Obstacle photos.** With the cloud they would mean uploading floor-level photos to Xiaomi (so not planned); with Valetudo they stay on the robot. Tapping an obstacle in the card shows its photo (`ObstacleImagesCapability/img/<id>`, through the same kind of relay as the camera).
+6. **Local cleaning history.** Valetudo keeps none: record each cleaning (start, duration, area, rooms, the path) in Home Assistant's storage when the robot goes from cleaning to docked, so the card's history, replays and coverage work as with the cloud.
+7. **Room edits**: merge and split rooms with services under Tasshack's names (renaming is done), mapped to `MapSegmentEditCapability`; then in the card.
+8. **Dock state badges** for the station (emptying, washing, drying) from `DockStatusStateAttribute`.
 
 ## Not planned
 

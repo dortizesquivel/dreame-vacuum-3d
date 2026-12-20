@@ -27,6 +27,8 @@ from .valetudo import entities as valetudo_entities
 # Portions of service schemas derived from Tasshack/dreame-vacuum (MIT), see NOTICE.
 _NOT_EMPTY = vol.Length(min=1)  # an empty list would reach the robot as a task with nothing in it
 _OPTIONAL_INT_OR_LIST = vol.Any(vol.Coerce(int), vol.All([vol.Coerce(int)], _NOT_EMPTY))
+# Lines or rectangles [x0, y0, x1, y1] in the robot's mm; [] clears them.
+_RECTS = vol.All([vol.ExactSequence([vol.Coerce(int)] * 4)])
 _INT_LIST = vol.Any(vol.All([vol.Coerce(int)], _NOT_EMPTY), vol.All(vol.Coerce(int), lambda v: [v]))
 _CONSUMABLES = (
     "main_brush",
@@ -270,6 +272,15 @@ def _register_entity_services(platform: entity_platform.EntityPlatform) -> None:
         "async_set_obstacle_ignore",
     )
     platform.async_register_entity_service(
+        "vacuum_set_restricted_zone",
+        {
+            vol.Optional("walls"): _RECTS,
+            vol.Optional("zones"): _RECTS,
+            vol.Optional("no_mops"): _RECTS,
+        },
+        "async_set_restricted_zone",
+    )
+    platform.async_register_entity_service(
         "vacuum_install_voice_pack",
         {
             vol.Required("language"): cv.string,
@@ -464,6 +475,10 @@ class DreameVacuumEntity(DreameEntity, StateVacuumEntity):
         await self.coordinator.async_request_refresh()
 
     # Map: fetch it, make a new one, name its rooms and the order and settings it cleans them with, and its copies.
+
+    async def async_set_restricted_zone(self, **kwargs: Any) -> None:
+        """Not done through Xiaomi's cloud yet: draw them in the Xiaomi Home app."""
+        raise self._not_supported("no-go zones and virtual walls")
 
     async def async_install_voice_pack(self, **kwargs: Any) -> None:
         """Voice packs are installed through Valetudo only (docs/VALETUDO.md)."""

@@ -395,3 +395,24 @@ vacuum_install_voice_pack:
       required: false
       selector:
         text:
+vacuum_set_restricted_zone:
+  target:
+    entity:
+      integration: dreame_vacuum_3d
+      domain: vacuum
+  fields:
+    walls:
+      example: "[[-1000, 500, 1000, 500]]"
+      required: false
+      selector:
+        object:
+    zones:
+      example: "[[-1000, -500, 0, 500]]"
+      required: false
+      selector:
+        object:
+    no_mops:
+      example: "[[2000, 0, 3000, 1500]]"
+      required: false
+      selector:
+        object:

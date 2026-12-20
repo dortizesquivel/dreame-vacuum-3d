@@ -1080,3 +1080,47 @@ test('without camera: true there is no camera button', async ({ page }) => {
   await expect(page.locator('dreame-vacuum-3d-card [data-camera]')).toBeHidden();
   await expect(page.locator('dreame-vacuum-3d-card .cam')).toHaveCount(0);   // nor its panel
 });
+
+test('no-go zones, no-mop zones and virtual walls are drawn, over the video too, and the robot keeps to them', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = await open(page, '&house=flat');
+  const drawn = () => page.evaluate(() => window.demo.card._scene.restrictGroup.children.map((o) => o.userData.restriction).sort());
+  // Each is a face and its edge.
+  expect(await drawn()).toEqual(['no_go', 'no_go', 'no_mop', 'no_mop', 'wall', 'wall']);
+
+  // The robot cleans the room with the no-go zone without going into it (its centre stays a radius out).
+  await page.evaluate(() => { const { sim, send } = window.demo; sim.clean([6], { 6: 'vacuum' }); send(); });
+  await page.evaluate(async () => {
+    const { sim, send } = window.demo;
+    for (let i = 0; i < 20000 && sim.state !== 'docked'; i++) { sim.step(0.5); send(); if (i % 100 === 0) await new Promise((r) => setTimeout(r, 0)); }
+  });
+  const inside = await page.evaluate(() => {
+    const [[x0, y0], , [x1, y1]] = window.demo.card._map.restrictions.no_go[0];
+    return window.demo.sim.path.flatMap((s) => s.points).filter(([x, y]) => x > x0 && x < x1 && y > y0 && y < y1).length;
+  });
+  expect(inside).toBe(0);
+
+  // Over the video: the camera's picture of the marks has the zones' colours when the robot looks at them.
+  const seen = await page.evaluate(() => {
+    const { card } = window.demo, scene = card._scene, canvas = document.createElement('canvas');
+    canvas.width = 320; canvas.height = 240;
+    const [[x0], , [x1, y1]] = card._map.restrictions.no_go[0];
+    // Stand the robot in the room, a little in front of the no-go zone, facing its middle.
+    const [X, Z] = scene.xf.point((x0 + x1) / 2, y1 + 700), [TX, TZ] = scene.xf.point((x0 + x1) / 2, y1 - 300);
+    scene.queue = []; scene.glide = null;
+    scene.robot.position.set(X, scene.xf.floor, Z);
+    scene.robot.rotation.y = Math.atan2(TX - X, TZ - Z);
+    const ctx = canvas.getContext('2d');
+    if (!scene.drawEye(ctx)) return -1;
+    const px = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    let red = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 0 && px[i] > px[i + 1] + 40 && px[i] > px[i + 2] + 40) red++;
+    return red;
+  });
+  expect(seen).toBeGreaterThan(50);
+
+  // ?restrictions=0: a robot without any draws none.
+  await open(page, '&house=flat&restrictions=0');
+  expect(await drawn()).toEqual([]);
+  expect(errors).toEqual([]);
+});

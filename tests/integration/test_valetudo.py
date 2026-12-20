@@ -23,6 +23,7 @@ from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+import voluptuous as vol
 
 from custom_components.dreame_vacuum_3d.const import BACKEND_VALETUDO, CONF_BACKEND, CONF_CAMERA, DOMAIN
 from custom_components.dreame_vacuum_3d.diagnostics import async_get_config_entry_diagnostics
@@ -33,7 +34,7 @@ from custom_components.dreame_vacuum_3d.valetudo import (
     voice as voice_module,
 )
 from custom_components.dreame_vacuum_3d.valetudo.client import ValetudoClient, ValetudoError, parse_sse
-from tests.valetudo.fake import BASE, HOST, SYSTEM_ID, attributes, mock_robot, sse, vmap
+from tests.valetudo.fake import BASE, HOST, RESTRICTIONS, SYSTEM_ID, attributes, mock_robot, sse, vmap
 
 CAP = f"{BASE}/robot/capabilities"
 DATA = {CONF_BACKEND: BACKEND_VALETUDO, CONF_HOST: HOST, CONF_USERNAME: "", CONF_PASSWORD: ""}
@@ -246,6 +247,58 @@ async def test_unsupported_and_failing_commands(hass: HomeAssistant, aioclient_m
     aioclient_mock.put(f"{CAP}/BasicControlCapability", status=HTTPStatus.BAD_REQUEST, json={"message": "Busy"})
     with pytest.raises(HomeAssistantError, match="Busy"):
         await hass.services.async_call("vacuum", "start", vac, blocking=True)
+
+
+async def test_set_restricted_zone(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    entry = await _setup(hass, aioclient_mock)
+    aioclient_mock.put(f"{CAP}/CombinedVirtualRestrictionsCapability", text="OK")
+    vac = {"entity_id": "vacuum.dreame_x10"}
+    wall, zone, mop = RESTRICTIONS["virtualWalls"][0], *RESTRICTIONS["restrictedZones"]
+    # In the map's mm: x = cm·10 - 32768, y = 32772 - cm·10.
+    mm_wall = [-26768, 27772, -26768, 27272]
+    mm_zone, mm_mop = [-27768, 27772, -27568, 27672], [-27568, 27772, -27368, 27672]
+
+    # All three given: they replace everything, nothing is read first.
+    aioclient_mock.mock_calls.clear()
+    await hass.services.async_call(
+        DOMAIN,
+        "vacuum_set_restricted_zone",
+        {**vac, "walls": [mm_wall], "zones": [mm_zone], "no_mops": [mm_mop]},
+        blocking=True,
+    )
+    assert [c[0] for c in aioclient_mock.mock_calls] == ["PUT"]
+    assert _puts(aioclient_mock) == [
+        (
+            "/CombinedVirtualRestrictionsCapability",
+            {"virtualWalls": [wall], "restrictedZones": [{**zone}, {**mop}]},
+        )
+    ]
+
+    # Only the walls cleared: the robot's zones stay as they are.
+    aioclient_mock.mock_calls.clear()
+    await hass.services.async_call(DOMAIN, "vacuum_set_restricted_zone", {**vac, "walls": []}, blocking=True)
+    assert _puts(aioclient_mock) == [
+        ("/CombinedVirtualRestrictionsCapability", {"virtualWalls": [], "restrictedZones": [zone, mop]})
+    ]
+
+    # Only no-go zones: the walls and the no-mop zone stay, the old no-go zone goes.
+    aioclient_mock.mock_calls.clear()
+    await hass.services.async_call(DOMAIN, "vacuum_set_restricted_zone", {**vac, "zones": [mm_mop]}, blocking=True)
+    assert _puts(aioclient_mock) == [
+        (
+            "/CombinedVirtualRestrictionsCapability",
+            {"virtualWalls": [wall], "restrictedZones": [mop, {**mop, "type": "regular"}]},
+        )
+    ]
+
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(
+            DOMAIN, "vacuum_set_restricted_zone", {**vac, "zones": [[1, 2, 3]]}, blocking=True
+        )
+
+    entry.runtime_data.coordinator.capabilities.discard("CombinedVirtualRestrictionsCapability")
+    with pytest.raises(HomeAssistantError, match="no-go zones"):
+        await hass.services.async_call(DOMAIN, "vacuum_set_restricted_zone", {**vac, "zones": []}, blocking=True)
 
 
 async def test_unsupported_stubs_raise(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
