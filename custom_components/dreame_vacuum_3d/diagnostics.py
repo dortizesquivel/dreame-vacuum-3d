@@ -15,7 +15,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_AUTH, CONF_DID
+from .const import BACKEND_VALETUDO, CONF_AUTH, CONF_BACKEND, CONF_DID
 
 # Keys stripped from the config entry (and nested auth) before export.
 TO_REDACT = {
@@ -37,6 +37,24 @@ TO_REDACT = {
 
 async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
     """Return redacted entry data and raw MIoT properties (no serial_number)."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        coordinator = entry.runtime_data.coordinator
+        message = entry.runtime_data.map.message or {}
+        return {
+            "entry": async_redact_data(entry.as_dict(), TO_REDACT),
+            "backend": BACKEND_VALETUDO,
+            "capabilities": sorted(coordinator.capabilities),
+            "presets": coordinator.presets,
+            "state": {
+                "status": coordinator.data.status,
+                "flag": coordinator.data.flag,
+                "dock": coordinator.data.dock,
+                "presets": coordinator.data.presets,
+                "attachments": coordinator.data.attachments,
+            },
+            # The map's size and room count, without positions or room names.
+            "map": {"grid": message.get("grid"), "rooms": len(message.get("rooms") or {})},
+        }
     device = entry.runtime_data.coordinator.device
     # Map object names (6.8, 6.9) carry "<user id>/<did>/..." inside the value.
     private = [str(v) for v in (entry.data.get(CONF_DID), (entry.data.get(CONF_AUTH) or {}).get("user_id")) if v]

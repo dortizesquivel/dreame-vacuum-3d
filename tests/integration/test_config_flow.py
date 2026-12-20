@@ -84,7 +84,11 @@ def _cloud(*, devices: list[dict[str, Any]] | None = None, auth: CloudAuth = AUT
 
 
 async def _init(hass: HomeAssistant):
-    return await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    """Start a flow and pick the Xiaomi cloud in the first step's menu."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    assert result["type"] is FlowResultType.MENU
+    assert result["menu_options"] == ["cloud", "valetudo"]
+    return await hass.config_entries.flow.async_configure(result["flow_id"], {"next_step_id": "cloud"})
 
 
 async def test_happy_path_creates_entry(hass: HomeAssistant) -> None:
@@ -92,7 +96,7 @@ async def test_happy_path_creates_entry(hass: HomeAssistant) -> None:
     with patch("custom_components.dreame_vacuum_3d.config_flow.XiaomiCloud", return_value=cloud):
         result = await _init(hass)
         assert result["type"] is FlowResultType.FORM
-        assert result["step_id"] == "user"
+        assert result["step_id"] == "cloud"
 
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],
@@ -157,7 +161,7 @@ async def test_bad_password(hass: HomeAssistant) -> None:
             {CONF_USERNAME: USER, CONF_PASSWORD: "wrong", CONF_COUNTRY: COUNTRY},
         )
         assert result["type"] is FlowResultType.FORM
-        assert result["step_id"] == "user"
+        assert result["step_id"] == "cloud"
         assert result["errors"] == {"base": "invalid_auth"}
 
 

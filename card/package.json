@@ -14,6 +14,7 @@
     "test:browser": "playwright test"
   },
   "dependencies": {
+    "jsmpeg": "git+https://npm@github.com/Hypfer/jsmpeg.git#f0c1639301595b521ea608b69c6f88a373bee847",
     "three": "0.187.0"
   },
   "devDependencies": {

@@ -26,6 +26,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
+from .const import BACKEND_VALETUDO, CONF_BACKEND
 from .coordinator import DreameDataUpdateCoordinator
 from .device.enums import (
     AutoEmptyStatus,
@@ -45,6 +46,7 @@ from .device.enums import (
 from .entity import DreameEntity
 from .history import CleaningHistory
 from .live_map import LiveMap
+from .valetudo import entities as valetudo_entities
 
 
 def _enum_options(enum_cls: type[IntEnum]) -> list[str]:
@@ -246,6 +248,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up sensors that the robot actually exposes (plus diagnostic channel)."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        await valetudo_entities.async_setup_platform(hass, entry, async_add_entities, "sensor")
+        return
     coordinator: DreameDataUpdateCoordinator = entry.runtime_data.coordinator
     available = coordinator.device.available
     entities: list[SensorEntity] = [

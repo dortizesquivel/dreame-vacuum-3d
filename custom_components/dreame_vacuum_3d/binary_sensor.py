@@ -15,6 +15,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import BACKEND_VALETUDO, CONF_BACKEND
 from .coordinator import DreameDataUpdateCoordinator
 from .device.enums import (
     ChargingStatus,
@@ -25,6 +26,7 @@ from .device.enums import (
     parse_enum,
 )
 from .entity import DreameEntity
+from .valetudo import entities as valetudo_entities
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -115,6 +117,9 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up binary sensors for available properties only."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        await valetudo_entities.async_setup_platform(hass, entry, async_add_entities, "binary_sensor")
+        return
     coordinator: DreameDataUpdateCoordinator = entry.runtime_data.coordinator
     available = coordinator.device.available
     # Prefer mop_pad_installed when present; otherwise expose water_tank as mop attached.

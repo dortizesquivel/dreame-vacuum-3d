@@ -12,7 +12,7 @@ const options = {
   minify: true,
   outfile,
   // No version in the bundle: a release bumps manifest.json only, and CI checks the committed bundle against the source.
-  banner: { js: '/*! dreame-vacuum-3d-card | MIT | bundles three.js (MIT) */' },
+  banner: { js: '/*! dreame-vacuum-3d-card | MIT | bundles three.js (MIT) and jsmpeg (MIT, Dominic Szablewski) */' },
   legalComments: 'none',
 };
 

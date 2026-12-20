@@ -11,6 +11,7 @@ The integration runs inside Home Assistant with Home Assistant's rights. It hand
 3. **Device token** — 16-byte miIO token that encrypts local UDP traffic.
 4. **Device identifiers** — `did`, MAC, host, serial number.
 5. **Maps** (when enabled in later phases) — floor plans of the home downloaded from Xiaomi's cloud.
+6. **With [Valetudo](VALETUDO.md)**: Valetudo's HTTP user and password, its map, and the robot's camera, which sees inside the home.
 
 Security requirements for this phase:
 
@@ -29,6 +30,8 @@ Security requirements for this phase:
 | Local miIO | Encrypted UDP replies | The robot, the LAN | Replay; wrong token; oversized payloads |
 | Map files | zlib + base64 frames the robot uploads | The robot, Xiaomi, the network | Hostile or corrupt data crashing the decoder; a zip bomb |
 | Card WebSocket | `dreame_vacuum_3d/map/subscribe` | Any logged-in Home Assistant user | Reading the floor plan of a vacuum the user has no access to |
+| Valetudo | HTTP JSON, Server-Sent Events, the camera's MPEG-TS stream | The robot, the LAN | Hostile JSON (the converter raises only `ValueError`, and a bad map is skipped); credentials over plain HTTP on the LAN (as Valetudo itself; use its HTTPS behind a proxy to avoid it) |
+| Camera relay | `GET /api/dreame_vacuum_3d/camera/<vacuum>` | Any logged-in Home Assistant user, or a path signed for 30 s | Watching inside the home without access to the vacuum: the view needs Home Assistant's login, read access to that vacuum, and the entry's camera option (off by default) |
 | Diagnostics download | Admin-triggered export | Home Assistant admins | Accidental paste of secrets into a public issue |
 | Build and release | GitHub Actions, release zip | Upstream actions, the CI | Tampered release; compromised action |
 
@@ -50,7 +53,9 @@ Security requirements for this phase:
 | `did`, MAC, host, username | Config entry | Cloud / LAN as needed for protocol | Redacted |
 | Serial number | Device property | Not by this integration | Omitted |
 | Cleaning history (times, durations, areas, rooms, paths) | Rooms per cleaning in `.storage`, keyed by the log file's name (which holds the account's and the robot's ids); a few cleanings' maps in memory | Only to the card, over the WebSocket, for users who can read the vacuum entity, without the log file names | Not included |
-| Floor plan (rooms, names, path) | In memory only (`LiveMap`) | Only to the card, over Home Assistant's WebSocket, for users who can read the vacuum entity | Not included: only the last frames' grid size, commonest cell values and data keys, without positions or room names |
+| Valetudo user and password | Config entry | Only to the robot's Valetudo | Redacted (with the host) |
+| Camera video | Not stored: relayed as it comes | Only to the card, for users who can read the vacuum entity, while its camera panel is open | Not included |
+| Floor plan (rooms, names, path) | In memory only (`LiveMap`, `ValetudoLiveMap`) | Only to the card, over Home Assistant's WebSocket, for users who can read the vacuum entity | Not included: only the last frames' grid size, commonest cell values and data keys, without positions or room names |
 
 ## Common weaknesses countered
 

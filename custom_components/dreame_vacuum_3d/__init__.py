@@ -22,7 +22,7 @@ from homeassistant.const import (
     CONF_TOKEN,
     CONF_USERNAME,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv, device_registry as dr, entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
@@ -30,12 +30,14 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.hass_dict import HassKey
 
-from .const import CONF_AUTH, CONF_DID, DOMAIN
+from . import valetudo
+from .const import BACKEND_VALETUDO, CONF_AUTH, CONF_BACKEND, CONF_DID, DOMAIN
 from .coordinator import DreameDataUpdateCoordinator
 from .device.capabilities import load
 from .device.device import DreameDevice
 from .history import CleaningHistory, EventFetcher
 from .live_map import MAP_LISTENERS, MAP_VIEWERS, FileFetcher, HistoryFetcher, LiveMap
+from .maps import SavedMaps
 from .notifications import DreameNotifier
 from .protocol.cloud import (
     CloudAuth,
@@ -47,6 +49,7 @@ from .protocol.cloud import (
 from .protocol.miio import MiioClient
 from .protocol.miio_codec import MiioError
 from .protocol.miot import Send
+from .valetudo.stream import setup_view as setup_camera_view
 from .websocket import async_register_websocket
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -62,6 +65,8 @@ CARD_URL = f"/{DOMAIN}/{CARD.name}"
 
 PLATFORMS: list[str] = [
     "vacuum",
+    "image",
+    "text",
     "sensor",
     "binary_sensor",
     "select",
@@ -82,6 +87,7 @@ class RuntimeData:
     notifier: DreameNotifier
     map: LiveMap
     history: CleaningHistory
+    maps: SavedMaps
 
 
 type DreameConfigEntry = ConfigEntry[RuntimeData]
@@ -93,6 +99,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.data[MAP_VIEWERS] = {}
     hass.data[REFUSED] = set()
     async_register_websocket(hass)
+    setup_camera_view(hass)
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD), cache_headers=False)])
     # The content hash in the URL makes browsers fetch the card again after an update.
     digest = await hass.async_add_executor_job(_file_hash, CARD)
@@ -109,6 +116,8 @@ def _file_hash(path: Path) -> str:
 
 async def async_setup_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> bool:
     """Set up a vacuum from a config entry."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        return await valetudo.async_setup_entry(hass, entry)
     hass.data[REFUSED].discard(entry.entry_id)
     session = async_create_clientsession(hass, cookie_jar=CookieJar(quote_cookie=False))
     cloud = XiaomiCloud(
@@ -164,8 +173,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> bo
         _history_file(hass, entry, cloud),
         _history_store(hass, entry),
     )
+    maps = SavedMaps(
+        device, _map_file(hass, entry, cloud), _history_file(hass, entry, cloud), _file_url(hass, entry, cloud)
+    )
     entry.runtime_data = RuntimeData(
-        coordinator=coordinator, cloud=cloud, miio=miio, notifier=notifier, map=live_map, history=history
+        coordinator=coordinator,
+        cloud=cloud,
+        miio=miio,
+        notifier=notifier,
+        map=live_map,
+        history=history,
+        maps=maps,
     )
     _async_register_device(hass, entry, info)
     _async_remove_dnd_numbers(hass, did)
@@ -175,6 +193,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> bo
     await notifier.async_setup()
     entry.async_on_unload(live_map.start())
     entry.async_on_unload(history.start(coordinator))
+
+    # The saved maps: read now, and again when the robot names a new map list.
+    @callback
+    def read_maps() -> None:
+        entry.async_create_background_task(hass, maps.refresh(), "dreame_vacuum_3d maps")
+
+    entry.async_on_unload(coordinator.async_add_listener(read_maps))
+    entry.async_create_background_task(hass, maps.refresh(), "dreame_vacuum_3d maps")
     return True
 
 
@@ -194,6 +220,8 @@ def _history_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, A
 
 async def async_unload_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> bool:
     """Unload a config entry and close the local UDP client."""
+    if entry.data.get(CONF_BACKEND) == BACKEND_VALETUDO:
+        return await valetudo.async_unload_entry(hass, entry)
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         await entry.runtime_data.miio.close()
     return unload_ok
@@ -274,6 +302,16 @@ def _history_file(hass: HomeAssistant, entry: ConfigEntry, cloud: XiaomiCloud) -
         return await _with_relogin(hass, entry, cloud, download)
 
     return fetch
+
+
+def _file_url(hass: HomeAssistant, entry: ConfigEntry, cloud: XiaomiCloud) -> Callable[[str], Awaitable[str | None]]:
+    """A stored file's download URL, for the robot to fetch it itself (a map copy to restore)."""
+    model = entry.data[CONF_MODEL]
+
+    async def url(object_name: str) -> str | None:
+        return await _with_relogin(hass, entry, cloud, lambda: cloud.file_url(object_name, model=model))
+
+    return url
 
 
 async def _with_relogin[T](

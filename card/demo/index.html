@@ -132,6 +132,11 @@
       },
     },
     async callWS(msg) {
+      // The demo's robot has no camera: ?camera shows the house from the robot's eye (robotEye below);
+      // ?camera=none asks a relay that answers 404, and the card's camera says why there's no picture.
+      if (msg.type === 'auth/sign_path') {
+        return { path: q.get('camera') === 'none' ? msg.path.replace('/api/dreame_vacuum_3d/camera/', './no-camera/') : './robot-eye' };
+      }
       if (msg.type === 'dreame_vacuum_3d/history') return { cleanings: pastCleanings().map(({ path, ...c }) => c) };
       const found = msg.type === 'dreame_vacuum_3d/history/path' && pastCleanings().find((c) => c.start === msg.start);
       if (!found) throw { code: 'not_found', message: 'No map for that cleaning' };
@@ -143,6 +148,14 @@
       if (domain === 'select' && service === 'select_option') settings[Object.keys(SETTINGS).find((k) => target.entity_id === `select.demo_${k}`)] = data.option;
       else if (service === 'vacuum_clean_segment') sim.clean([].concat(data.segments));
       else if (service === 'vacuum_clean_zone') sim.cleanZone(data.zone);
+      // A spot is a square round it, as the robot cleans; going there is a small one.
+      else if (service === 'vacuum_clean_spot') sim.cleanZone(data.points.map(([x, y]) => [x - 750, y - 750, x + 750, y + 750]));
+      else if (service === 'vacuum_goto') sim.cleanZone([data.x - 150, data.y - 150, data.x + 150, data.y + 150]);
+      else if (service === 'vacuum_set_obstacle_ignore') {
+        const t = sim.found.find((o) => Math.trunc(o.x) === data.x && Math.trunc(o.y) === data.y);
+        if (!t) throw new Error(`no obstacle at ${data.x}, ${data.y}`);
+        t.ignored = data.obstacle_ignored;
+      }
       else if (domain === 'button' && service === 'press' && DOCK.some((k) => target.entity_id === `button.demo_${k}`)) { /* the dock's: nothing to show */ }
       else if (domain === 'vacuum' && service === 'start') sim.start(() => sim.clean(Object.keys(map.rooms).map(Number)));
       else if (domain === 'vacuum' && service === 'pause') sim.pause();
@@ -160,6 +173,7 @@
     dry_time: Number(q.get('dry') ?? 1),   // minutes: short, so the floor dries while you watch
     routines: config.routines,
     effects,
+    camera: q.has('camera'),
     model: withModel ? { ...model, style: futuristic ? 'futuristic' : 'textured' } : undefined,
   });
   setConfig();
@@ -209,6 +223,38 @@
   press('effects', effects);
   document.getElementById('speed').textContent = `×${speed}`;
   if (q.has('start')) go();
+
+  // The camera panel's picture in the demo: the 3D house drawn from the robot's front, 8 cm off the floor, where a real
+  // robot's camera is, in place of the video a robot on Valetudo streams. Drawn in the card's own renderer between its
+  // frames, then the card's view is drawn back.
+  const robotEye = (url, { canvas, onVideoDecode }) => {
+    const ctx = canvas.getContext('2d');
+    let eye = null, timer = 0;
+    const draw = () => {
+      const s = card._scene;
+      if (!s?.robot.visible) return;
+      const { renderer, robot, camera } = s;
+      eye ??= Object.assign(camera.clone(), { fov: 62, near: 0.02 });
+      const w = renderer.domElement.width, h = renderer.domElement.height;
+      eye.aspect = w / h;
+      eye.updateProjectionMatrix();
+      const ahead = (d) => robot.position.clone().add({ x: Math.sin(robot.rotation.y) * d, y: 0.08, z: Math.cos(robot.rotation.y) * d });
+      eye.position.copy(ahead(0.19));
+      eye.lookAt(ahead(2).setY(robot.position.y + 0.02));
+      const hidden = [s.labelGroup, s.overlayGroup, s.stuckGroup].filter((g) => g?.visible);
+      hidden.forEach((g) => { g.visible = false; });
+      renderer.render(s.scene, eye);
+      // The middle of the picture, at the camera's 4:3.
+      const sw = Math.min(w, (h * 4) / 3), sh = (sw * 3) / 4;
+      ctx.drawImage(renderer.domElement, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, canvas.width, canvas.height);
+      hidden.forEach((g) => { g.visible = true; });
+      renderer.render(s.scene, camera);
+      onVideoDecode?.();
+    };
+    timer = setInterval(draw, 1000 / 15);   // the robot's camera sends 15 frames a second
+    return { destroy() { clearInterval(timer); } };
+  };
+  if (card._camera && q.get('camera') !== 'none') card._camera._createPlayer = robotEye;
   window.demo = { sim, card, send, settings, calls };   // for scripts: sim.step(seconds), then send(); calls: the services called
 </script>
 </body>

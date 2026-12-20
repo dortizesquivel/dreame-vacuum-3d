@@ -5,7 +5,8 @@ What the project plans to do over the next year, until the end of 2027, and what
 ## Planned
 
 - **More models marked tested**: only the X10+ (`dreame.vacuum.p2114a`) is tested today. Others are added from the diagnostics their owners send, as [CONTRIBUTING.md](CONTRIBUTING.md#adding-a-model-via-diagnostics) explains.
-- **Map-edit services**: restricted zones, and merging, splitting and renaming rooms, under the same names as Tasshack's.
+- **Map-edit services**: restricted zones, and merging and splitting rooms, under the same names as Tasshack's (renaming rooms, their own settings and order, and the saved maps are done).
+- **Valetudo, next steps** ([docs/VALETUDO.md](docs/VALETUDO.md#improvements-this-makes-possible)): a cleaning history kept in Home Assistant (Valetudo keeps none), obstacle photos (they stay on the robot), what the robot knows (obstacles, zones, the path) drawn over the live video, no-go zones and virtual walls on the floor, and room edits.
 - **Upkeep**: keep up with Home Assistant, Xiaomi's cloud login and three.js releases, keep the dependencies current, and keep the OpenSSF Scorecard checks.
 
 ## Ideas, not decided
@@ -19,10 +20,9 @@ From the design notes; they go ahead if people ask for them.
 
 ## Not planned
 
-- **Obstacle photos**: the robot would upload floor-level photos of the home to Xiaomi's cloud.
-- **Streaming the robot's camera**.
+- **Obstacle photos and the camera through Xiaomi's cloud**: the robot would upload floor-level photos and video of the home to it. With [Valetudo](docs/VALETUDO.md) they stay at home: the card shows the camera live, and obstacle photos are planned.
 - **Editing no-go zones, walls or rooms in the 3D card**: the Xiaomi Home app already does it.
-- **Other backends** such as Valetudo, and **vacuums that aren't Dreame**.
+- **Other backends** than Xiaomi's cloud and Valetudo, and **vacuums that aren't Dreame**.
 - **Automations inside the integration**, like not cleaning where someone is, or cleaning with solar surplus: they belong in Home Assistant automations, built on the integration's entities and services.
 - **Telemetry or a cloud of our own**: the integration talks only to Xiaomi's cloud and to the robot.
 
