@@ -113,7 +113,8 @@ The card draws what the robot keeps to: no-go zones red and no-mop zones purple 
   data:
     zones: [[1200, -3400, 2400, -2600]]   # the dog's bowls
   ```
-- Through Xiaomi's cloud the service says it isn't supported: draw them in the Xiaomi Home app.
+- **In the card**: the no-entry button (shown when the map has them, so on a Valetudo robot) opens the editor. Pick the kind, then drag on the floor: a rectangle for a zone, a line for a wall. A tap picks one, Delete takes it off, Undo goes back a step. Nothing reaches the robot until **Save**, which sends them all in one call; Cancel drops what was drawn.
+- Through Xiaomi's cloud the service says it isn't supported, and the card has no button: draw them in the Xiaomi Home app.
 
 ## Merging and splitting rooms
 
@@ -139,7 +140,7 @@ Planned in order; each is its own pull request.
 1. **The backend and the live camera** (done): the card works on a Valetudo robot, with the camera next to it.
 2. **What the robot knows, drawn over the video** (done: the obstacles and their names, the path, zones, no-go zones and virtual walls, and the camera's wedge in 3D; see Live camera). Next: the lens's bend near the edges.
 3. **No-go zones, no-mop zones and virtual walls** (done: drawn on the 3D floor and over the video, and set with `vacuum_set_restricted_zone`).
-4. **Editing them in the card**: draw and delete zones and walls on the floor, then save them to the robot with that service.
+4. **Editing them in the card** (done): the no-entry button draws no-go zones, no-mop zones and walls on the floor, a tap picks one to delete, and Save sends them all with that service.
 5. **Obstacle photos.** With the cloud they would mean uploading floor-level photos to Xiaomi (so not planned); with Valetudo they stay on the robot. Tapping an obstacle in the card shows its photo (`ObstacleImagesCapability/img/<id>`, through the same kind of relay as the camera).
 6. **Local cleaning history.** Valetudo keeps none: record each cleaning (start, duration, area, rooms, the path) in Home Assistant's storage when the robot goes from cleaning to docked, so the card's history, replays and coverage work as with the cloud.
 7. **Room edits** (services done: `vacuum_merge_segments` and `vacuum_split_segments`, see Merging and splitting rooms). Next: doing it in the card.

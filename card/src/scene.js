@@ -163,9 +163,15 @@ export class VacuumScene {
     this.catchUpBy = 0;       // when the robot drawn should have caught up with the last batch
     this.selected = [];                // the rooms picked to clean, in the order they were picked
     this.zoneMode = false;
+    this.restrictMode = null;          // drawing restrictions: 'no_go', 'no_mop' or 'wall'
+    this.restrictDraft = null;         // while editing, the restrictions drawn in place of the map's
+    this.restrictPicked = null;        // the one picked, drawn stronger: { kind: 'walls' | 'no_go' | 'no_mop', index }
+    this.onRestriction = null;         // (kind, [x0, y0, x1, y1] in map mm) => void: a zone or a wall drawn
+    this.onRestrictTap = null;         // ([x, y] in map mm) => void: a tap on the floor while editing them
     this.zones = [];                   // the zones drawn to clean, rectangles in the map's axes
     this.zoneGroup = new Group();      // those zones and the one being drawn
-    this.scene.add(this.zoneGroup);
+    this.draftGroup = new Group();     // the no-go zone, no-mop zone or wall being drawn
+    this.scene.add(this.zoneGroup, this.draftGroup);
     this.onRoomTap = null;     // (room id) => void
     this.onZone = null;        // ([x0, y0, x1, y1] in map mm) => void, when a zone has been drawn
     this.onPoint = null;       // ([x, y] in map mm) => void, a tap on the floor in point mode
@@ -178,16 +184,18 @@ export class VacuumScene {
     this._down = null;
     this._onDown = (e) => {
       this._down = [e.clientX, e.clientY];
-      if (!this.zoneMode) return;
+      if (!this.zoneMode && !this.restrictMode) return;
       this._zoneFrom = this._floorAt(e);
       if (this._zoneFrom) this.renderer.domElement.setPointerCapture(e.pointerId);
     };
     this._onMove = (e) => {
-      if (!this.zoneMode || !this._zoneFrom) return;
+      if ((!this.zoneMode && !this.restrictMode) || !this._zoneFrom) return;
       const to = this._floorAt(e);
-      if (to) this.showZone(zoneRect(this._zoneFrom, to));   // the zones drawn, and this one as it grows
+      if (to && this.restrictMode) this._showDraft(this.restrictMode === 'wall' ? [...this._zoneFrom, ...to] : zoneRect(this._zoneFrom, to));
+      else if (to) this.showZone(zoneRect(this._zoneFrom, to));   // the zones drawn, and this one as it grows
     };
     this._onUp = (e) => {
+      if (this.restrictMode) { this._restrictUp(e); return; }
       if (!this.zoneMode) { this._tap(e); return; }
       const from = this._zoneFrom, to = this._floorAt(e);
       this._zoneFrom = null;
@@ -325,32 +333,37 @@ export class VacuumScene {
    */
   _buildRestrictions() {
     clearGroup(this.restrictGroup);
-    const r = this.map?.restrictions;
-    if (!r || !this.xf || !this.theme) return;
+    const r = this.restrictDraft ?? this.map?.restrictions;
+    if (r && this.xf && this.theme) this._drawRestrictions(this.restrictGroup, r, this.restrictPicked);
+    this.dirty = true;
+  }
+
+  _drawRestrictions(group, r, picked) {
     const y = this.xf.floor + LIFT * 2;
     const at = ([x, yy], h = y) => { const [X, Z] = this.xf.point(x, yy); return V(X, h, Z); };
     const fill = (color, opacity) => new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: DoubleSide });
-    const add = (tris, lines, color, opacity, kind) => {
-      const face = new Mesh(new BufferGeometry().setFromPoints(tris), fill(color, opacity));
-      const edge = new LineSegments(new BufferGeometry().setFromPoints(lines), new LineBasicMaterial({ color }));
-      face.userData.restriction = edge.userData.restriction = kind;
-      this.restrictGroup.add(face, edge);
+    const add = (tris, lines, color, opacity, kind, index) => {
+      const strong = picked?.kind === kind && picked.index === index;
+      const face = new Mesh(new BufferGeometry().setFromPoints(tris), fill(strong ? this.theme.accent : color, strong ? opacity * 2 : opacity));
+      const edge = new LineSegments(new BufferGeometry().setFromPoints(lines), new LineBasicMaterial({ color: strong ? this.theme.accent : color }));
+      face.userData.restriction = edge.userData.restriction = kind === 'walls' ? 'wall' : kind;
+      face.userData.index = edge.userData.index = index;
+      group.add(face, edge);
     };
-    const area = (corners, color, kind) => {
+    const area = (corners, color, kind, index) => {
       if (!Array.isArray(corners) || corners.length < 3) return;
       const c = corners.map((p) => at(p));
       const tris = [];
       for (let i = 1; i + 1 < c.length; i++) tris.push(c[0], c[i], c[i + 1]);
-      add(tris, c.flatMap((p, i) => [p, c[(i + 1) % c.length]]), color, 0.22, kind);
+      add(tris, c.flatMap((p, i) => [p, c[(i + 1) % c.length]]), color, 0.22, kind, index);
     };
-    for (const z of r.no_go ?? []) area(z, this.theme.error, 'no_go');
-    for (const z of r.no_mop ?? []) area(z, NO_MOP, 'no_mop');
-    for (const w of r.walls ?? []) {
-      if (!Array.isArray(w) || w.length !== 4) continue;
+    (r.no_go ?? []).forEach((z, i) => area(z, this.theme.error, 'no_go', i));
+    (r.no_mop ?? []).forEach((z, i) => area(z, NO_MOP, 'no_mop', i));
+    (r.walls ?? []).forEach((w, i) => {
+      if (!Array.isArray(w) || w.length !== 4) return;
       const a = at([w[0], w[1]]), b = at([w[2], w[3]]), a2 = at([w[0], w[1]], y + FENCE), b2 = at([w[2], w[3]], y + FENCE);
-      add([a, b, b2, a, b2, a2], [a, b, a2, b2, a, a2, b, b2], this.theme.error, 0.35, 'wall');
-    }
-    this.dirty = true;
+      add([a, b, b2, a, b2, a2], [a, b, a2, b2, a, a2, b, b2], this.theme.error, 0.35, 'walls', i);
+    });
   }
 
   /** While the robot cleans, a ring pulses around it. */
@@ -933,6 +946,51 @@ export class VacuumScene {
     if (!on) this.setZones([]);
   }
 
+  /** While on ('no_go', 'no_mop' or 'wall'), a drag on the floor draws one of those and a tap picks one; null ends it. */
+  setRestrictMode(kind) {
+    this.restrictMode = kind;
+    this.controls.enableRotate = !kind;
+    this.renderer.domElement.style.touchAction = kind ? 'none' : 'pan-y';
+    this.renderer.domElement.style.cursor = kind ? 'crosshair' : '';
+    this._showDraft(null);
+  }
+
+  /** The restrictions to draw instead of the map's while they are edited (null: the map's again), and the one picked. */
+  setRestrictions(draft, picked = null) {
+    this.restrictDraft = draft;
+    this.restrictPicked = picked;
+    this._buildRestrictions();
+  }
+
+  _restrictUp(e) {
+    const from = this._zoneFrom, to = this._floorAt(e), down = this._down;
+    this._zoneFrom = null;
+    this._down = null;
+    this._showDraft(null);
+    if (!from || !to) return;
+    const tap = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 6;
+    if (tap) { this.onRestrictTap?.(to.map(Math.round)); return; }
+    if (this.restrictMode === 'wall') {
+      if (Math.hypot(to[0] - from[0], to[1] - from[1]) >= MIN_ZONE) this.onRestriction?.('wall', [...from, ...to].map(Math.round));
+      return;
+    }
+    const rect = zoneRect(from, to);
+    if (rect[2] - rect[0] >= MIN_ZONE && rect[3] - rect[1] >= MIN_ZONE) this.onRestriction?.(this.restrictMode, rect);
+  }
+
+  /** The zone or wall being drawn, in its kind's colour, or none. */
+  _showDraft(shape) {
+    clearGroup(this.draftGroup);
+    if (shape && this.xf && this.theme) {
+      const kind = this.restrictMode;
+      const r = kind === 'wall'
+        ? { walls: [shape], no_go: [], no_mop: [] }
+        : { walls: [], no_go: [], no_mop: [], [kind]: [rectCorners(shape)] };
+      this._drawRestrictions(this.draftGroup, r, null);
+    }
+    this.dirty = true;
+  }
+
   /** While on, a tap on the floor picks a point (to clean around, or to send the robot to) instead of a room. */
   setPointMode(on) {
     this.pointMode = on;
@@ -1128,6 +1186,11 @@ export class VacuumScene {
 }
 
 /** The rectangle two map points span, as [x0, y0, x1, y1] with x0 < x1 and y0 < y1, whole mm. */
+/** A rectangle [x0, y0, x1, y1] as its four corners. */
+export function rectCorners([x0, y0, x1, y1]) {
+  return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+}
+
 function zoneRect([ax, ay], [bx, by]) {
   return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)].map(Math.round);
 }

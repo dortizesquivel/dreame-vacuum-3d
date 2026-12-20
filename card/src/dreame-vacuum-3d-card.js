@@ -1,6 +1,6 @@
 import { LiveCamera } from './camera.js';
 import { appendPath, normalizeModel, roomAt, routineRooms } from './model.js';
-import { EYE, VacuumScene } from './scene.js';
+import { EYE, VacuumScene, rectCorners } from './scene.js';
 import { readTheme } from './theme.js';
 import { thingLabel } from './things.js';
 
@@ -25,6 +25,8 @@ const ICONS = {   // Material Design Icons
   settings: 'M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z',
   station: 'M8,2H16A2,2 0 0,1 18,4V11.5H6V4A2,2 0 0,1 8,2M10,5V7H14V5H10M12,13A4.5,4.5 0 0,1 16.5,17.5A4.5,4.5 0 0,1 12,22A4.5,4.5 0 0,1 7.5,17.5A4.5,4.5 0 0,1 12,13Z',   // the dock's tower, the robot at its foot
   camera: 'M17,10.5V7A1,1 0 0,0 16,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16A1,1 0 0,0 17,17V13.5L21,17.5V6.5L17,10.5Z',
+  // mdi:cancel, a no-entry sign: the no-go zones and walls
+  restrict: 'M12 2C17.5 2 22 6.5 22 12S17.5 22 12 22 2 17.5 2 12 6.5 2 12 2M12 4C10.1 4 8.4 4.6 7.1 5.7L18.3 16.9C19.3 15.5 20 13.8 20 12C20 7.6 16.4 4 12 4M16.9 18.3L5.7 7.1C4.6 8.4 4 10.1 4 12C4 16.4 7.6 20 12 20C13.9 20 15.6 19.4 16.9 18.3Z',
   plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
   minus: 'M19,13H5V11H19V13Z',
   download: 'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
@@ -63,6 +65,11 @@ const STRINGS = {
     start: 'Start', pause: 'Pause', dock: 'Back to the dock', commandFailed: 'The robot did not take it: {error}',
     zone: 'Draw zones to clean', drawZone: 'Drag on the floor to draw a zone; draw more to clean them all', zoneSize: 'Zone of {w} × {h} m',
     cleanZone: 'Clean the zone', theZone: 'the zone', zones: '{n} zones: {sizes}', cleanZones: 'Clean {n} zones', theZones: '{n} zones',
+    restrict: 'No-go zones and virtual walls', no_go: 'No-go zone', no_mop: 'No-mop zone', wall: 'Virtual wall',
+    drawRestrict: 'Drag on the floor to draw a {kind}; tap one to delete it',
+    restrictCount: '{no_go} no-go, {no_mop} no-mop, {walls} walls', restrictPicked: '{kind} picked',
+    deleteIt: 'Delete', save: 'Save to the robot', saved: 'Saved: the robot keeps to them now', undoChange: 'Undo',
+    saveFailed: 'Could not save them: {error}',
     undo: 'Undo the last zone', maxZones: 'At most {n} zones', rooms: 'In this order: {rooms}', cleanRooms: 'Clean {n} rooms',
     history: 'Past cleanings', noHistory: 'No cleanings yet', lastCleanings: 'Last cleanings: tap one to watch it again',
     coverage: 'Coverage', live: 'Live', replaying: 'Replaying {when}, ×{speed}', replayed: 'Replayed {when}',
@@ -94,6 +101,11 @@ const STRINGS = {
     start: 'Empezar', pause: 'Pausar', dock: 'Volver a la base', commandFailed: 'El robot no lo aceptó: {error}',
     zone: 'Dibujar zonas para limpiar', drawZone: 'Arrastra sobre el suelo para dibujar una zona; dibuja más para limpiarlas todas', zoneSize: 'Zona de {w} × {h} m',
     cleanZone: 'Limpiar la zona', theZone: 'la zona', zones: '{n} zonas: {sizes}', cleanZones: 'Limpiar {n} zonas', theZones: '{n} zonas',
+    restrict: 'Zonas prohibidas y paredes virtuales', no_go: 'Zona prohibida', no_mop: 'Zona sin fregar', wall: 'Pared virtual',
+    drawRestrict: 'Arrastra en el suelo para dibujar: {kind}; toca una para borrarla',
+    restrictCount: '{no_go} prohibidas, {no_mop} sin fregar, {walls} paredes', restrictPicked: '{kind} seleccionada',
+    deleteIt: 'Borrar', save: 'Guardar en el robot', saved: 'Guardado: el robot ya las respeta', undoChange: 'Deshacer',
+    saveFailed: 'No se han podido guardar: {error}',
     undo: 'Deshacer la última zona', maxZones: 'Como mucho {n} zonas', rooms: 'En este orden: {rooms}', cleanRooms: 'Limpiar {n} habitaciones',
     history: 'Limpiezas anteriores', noHistory: 'Aún no hay limpiezas', lastCleanings: 'Últimas limpiezas: toca una para verla otra vez',
     coverage: 'Cobertura', live: 'En directo', replaying: 'Repitiendo {when}, ×{speed}', replayed: 'Repetida {when}',
@@ -242,6 +254,11 @@ const STYLE = `
   .panel button { font: inherit; font-size: 14px; font-weight: 500; color: var(--primary-text-color); background: none; cursor: pointer;
     border: 0; border-radius: 999px; padding: 0 16px; min-height: 40px; transition: background-color .15s, color .15s, transform .15s var(--dv-ease); }
   .panel button:hover { background: var(--dv-fill); }
+  .panel .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+  .panel .kinds button { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--dv-fill); }
+  .panel .kinds button::before { content: ""; width: 10px; height: 10px; border-radius: 3px; background: var(--kind); }
+  .panel .kinds button[data-kind="wall"]::before { width: 3px; height: 14px; border-radius: 1px; }
+  .panel .kinds button[aria-pressed="true"] { font-weight: 600; box-shadow: inset 0 0 0 2px var(--kind); }
   .panel .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
   .panel .actions button { background: var(--dv-fill); }
   .panel .actions button:hover { background: var(--dv-fill-hover); }
@@ -492,6 +509,7 @@ class DreameVacuum3DCard extends HTMLElement {
           <div class="seg tools">
             <button type="button" data-zone>${svg('zone')}</button>
             <button type="button" data-point>${svg('point')}</button>
+            <button type="button" data-restrict aria-pressed="false" hidden>${svg('restrict')}</button>
             <button type="button" data-history aria-pressed="false">${svg('history')}</button>
             <button type="button" data-station aria-pressed="false" hidden>${svg('station')}</button>
             <button type="button" data-settings aria-pressed="false" hidden>${svg('settings')}</button>
@@ -501,6 +519,7 @@ class DreameVacuum3DCard extends HTMLElement {
         </div>
         <div class="panel" hidden>
           <div class="msg" aria-live="polite"></div>
+          <div class="kinds" hidden></div>
           <div class="list" hidden></div>
           <button type="button" class="tune" hidden><svg viewBox="0 0 24 24"><path d="${ICONS.settings}"></path></svg><span></span></button>
           <div class="opts" hidden></div>
@@ -520,7 +539,7 @@ class DreameVacuum3DCard extends HTMLElement {
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
-      camera: $('[data-camera]') };
+      camera: $('[data-camera]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds') };
     this._els.camera.addEventListener('click', () => this._camera?.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
       this._view = b.dataset.view;
@@ -538,6 +557,11 @@ class DreameVacuum3DCard extends HTMLElement {
     root.querySelector('[data-download]').addEventListener('click', () => this._download());
     root.querySelector('[data-zone]').addEventListener('click', () => this._setZoneMode(!this._zoneMode));
     root.querySelector('[data-point]').addEventListener('click', () => this._setPointMode(!this._pointMode));
+    this._els.restrict.addEventListener('click', () => this._setRestrictMode(!this._restrict));
+    this._els.kinds.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-kind]');
+      if (b && this._restrict) { this._restrict.kind = b.dataset.kind; this._restrict.picked = null; this._renderRestrict(); }
+    });
     this._els.second.addEventListener('click', () => this._second?.());
     this._els.history.addEventListener('click', () => {   // again closes the list; from a replay it goes back to the list
       if (this._els.history.getAttribute('aria-pressed') === 'true' && !this._els.list.hidden) this._pick(null);
@@ -568,7 +592,7 @@ class DreameVacuum3DCard extends HTMLElement {
     });
     this._els.coverage.addEventListener('click', () => this._toggleCoverage());
     this._els.cancel.addEventListener('click', () => this._pick(null));
-    this._els.undo.addEventListener('click', () => this._undoZone());
+    this._els.undo.addEventListener('click', () => (this._restrict ? this._undoRestrict() : this._undoZone()));
     this._els.clean.addEventListener('click', () => this._clean());
     root.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => this._command(b.dataset.cmd)));
     this._els.routines.addEventListener('click', (e) => {
@@ -594,6 +618,8 @@ class DreameVacuum3DCard extends HTMLElement {
     s.onZone = (rect) => this._offerZone(rect);
     s.onPoint = (at) => this._offerPoint(at);
     s.onObstacleTap = (o) => this._offerObstacle(o);
+    s.onRestriction = (kind, shape) => this._addRestriction(kind, shape);
+    s.onRestrictTap = (at) => this._pickRestriction(at);
     s.onModelError = (err) => this._status(this._t('modelError', { error: err.message }));
     this._configureScene();
     s.setView(this._view, true);
@@ -682,6 +708,9 @@ class DreameVacuum3DCard extends HTMLElement {
     r.querySelector('[data-zone]').setAttribute('aria-pressed', String(!!this._zoneMode));
     r.querySelector('[data-point]').setAttribute('aria-label', this._t('point'));
     r.querySelector('[data-point]').setAttribute('aria-pressed', String(!!this._pointMode));
+    this._els.restrict.setAttribute('aria-label', this._t('restrict'));
+    this._els.restrict.setAttribute('aria-pressed', String(!!this._restrict));
+    this._els.restrict.hidden = !this._map?.restrictions;   // only a robot whose map says what it keeps to (Valetudo)
     this._els.camera.setAttribute('aria-label', this._t('camera'));
     this._els.camera.setAttribute('aria-pressed', String(!!this._camera?.open));
     this._camera?.render();
@@ -993,6 +1022,7 @@ class DreameVacuum3DCard extends HTMLElement {
     if (!this._noWebgl) this._status('');
     if (!this._replaying) this._scene?.setMap(this._map);   // a replay shows a past cleaning meanwhile
     if (first || 'rooms' in message) this._labelRoutines();
+    if (this._els && (first || 'restrictions' in message)) this._els.restrict.hidden = !this._map.restrictions;
     if (this._hass) this._renderHead();
   }
 
@@ -1059,6 +1089,119 @@ class DreameVacuum3DCard extends HTMLElement {
     clean.hidden = true;
     msg.textContent = this._t('drawZone');
     cancel.textContent = this._t('cancel');
+  }
+
+  /**
+   * Editing what the robot keeps to: a drag on the floor draws a no-go zone, a no-mop zone or a virtual wall (the kind
+   * picked in the drawer), a tap picks one to delete. Nothing reaches the robot until Save, which sends them all.
+   */
+  _setRestrictMode(on) {
+    this._pick(null);
+    if (!on || !this._map?.restrictions) return;
+    const r = this._map.restrictions;
+    const box = (corners) => {
+      const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    };
+    const draft = { walls: (r.walls ?? []).map((w) => [...w]), no_go: (r.no_go ?? []).map(box), no_mop: (r.no_mop ?? []).map(box) };
+    this._restrict = { kind: 'no_go', draft, done: [], picked: null };
+    this._scene?.setRestrictMode('no_go');
+    this._renderButtons();
+    this._renderRestrict();
+  }
+
+  _changeRestrictions(change) {
+    const r = this._restrict;
+    r.done.push(structuredClone(r.draft));
+    change(r.draft);
+    r.picked = null;
+    r.saved = false;
+    this._renderRestrict();
+  }
+
+  _addRestriction(kind, shape) {
+    if (this._restrict) this._changeRestrictions((d) => d[kind === 'wall' ? 'walls' : kind].push(shape));
+  }
+
+  /** The wall nearest a tap (within 25 cm), else the smallest zone under it; again on the same one leaves it. */
+  _pickRestriction([x, y]) {
+    const r = this._restrict;
+    if (!r) return;
+    let best = null;
+    r.draft.walls.forEach(([x0, y0, x1, y1], index) => {
+      const dx = x1 - x0, dy = y1 - y0, t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy || 1)));
+      const d = Math.hypot(x - (x0 + t * dx), y - (y0 + t * dy));
+      if (d <= 250 && (!best || d < best.d)) best = { kind: 'walls', index, d };
+    });
+    if (!best) {
+      for (const kind of ['no_go', 'no_mop']) r.draft[kind].forEach(([x0, y0, x1, y1], index) => {
+        const area = (x1 - x0) * (y1 - y0);
+        if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && (!best || area < best.area)) best = { kind, index, area };
+      });
+    }
+    const same = best && r.picked?.kind === best.kind && r.picked.index === best.index;
+    r.picked = best && !same ? { kind: best.kind, index: best.index } : null;
+    this._renderRestrict();
+  }
+
+  _deleteRestriction() {
+    const p = this._restrict?.picked;
+    if (p) this._changeRestrictions((d) => d[p.kind].splice(p.index, 1));
+  }
+
+  _undoRestrict() {
+    const r = this._restrict;
+    if (!r?.done.length) return;
+    r.draft = r.done.pop();
+    r.picked = null;
+    this._renderRestrict();
+  }
+
+  async _saveRestrictions() {
+    const r = this._restrict;
+    if (!r) return;
+    const { msg, clean } = this._els;
+    clean.disabled = true;
+    try {
+      await this._hass.callService(DOMAIN, 'vacuum_set_restricted_zone', { walls: r.draft.walls, zones: r.draft.no_go, no_mops: r.draft.no_mop },
+        { entity_id: this._config.entity });
+      r.done = [];
+      r.saved = true;
+      this._renderRestrict();
+    } catch (err) {
+      msg.dataset.error = 'true';
+      msg.textContent = this._t('saveFailed', { error: err?.message ?? String(err) });
+    } finally {
+      clean.disabled = false;
+    }
+  }
+
+  /** The drawer while editing: the kind to draw, what there is, and Undo, Delete and Save. */
+  _renderRestrict() {
+    const r = this._restrict;
+    if (!r) return;
+    const { draft, kind, picked } = r;
+    this._scene?.setRestrictMode(kind);
+    this._scene?.setRestrictions({ walls: draft.walls, no_go: draft.no_go.map(rectCorners), no_mop: draft.no_mop.map(rectCorners) }, picked);
+    const { panel, msg, kinds, clean, cancel, undo, second } = this._els;
+    const colour = { no_go: 'var(--error-color, #db4437)', no_mop: '#b44dff', wall: 'var(--error-color, #db4437)' };
+    panel.hidden = false;
+    kinds.hidden = false;
+    kinds.innerHTML = ['no_go', 'no_mop', 'wall'].map((k) =>
+      `<button type="button" data-kind="${k}" aria-pressed="${k === kind}" style="--kind: ${colour[k]}">${this._t(k)}</button>`).join('');
+    const count = this._t('restrictCount', { no_go: draft.no_go.length, no_mop: draft.no_mop.length, walls: draft.walls.length });
+    msg.dataset.error = 'false';
+    const name = picked && this._t(picked.kind === 'walls' ? 'wall' : picked.kind);
+    msg.textContent = r.saved ? this._t('saved') : picked ? this._t('restrictPicked', { kind: name })
+      : `${this._t('drawRestrict', { kind: this._t(kind).toLowerCase() })} · ${count}`;
+    undo.hidden = !r.done.length;
+    undo.textContent = this._t('undoChange');
+    second.hidden = !picked;
+    second.textContent = this._t('deleteIt');
+    this._second = () => this._deleteRestriction();
+    clean.hidden = !r.done.length;
+    clean.textContent = this._t('save');
+    cancel.textContent = this._t(r.done.length ? 'cancel' : 'close');
   }
 
   /** In point mode a tap on the floor picks a spot: to clean around it, or to send the robot there. */
@@ -1333,6 +1476,13 @@ class DreameVacuum3DCard extends HTMLElement {
       this._scene?.setZoneMode(false);
       if (this._root) this._renderButtons();
     }
+    if (id == null && this._restrict) {
+      this._restrict = null;
+      this._scene?.setRestrictMode(null);
+      this._scene?.setRestrictions(null);
+      if (this._els) this._els.kinds.hidden = true;
+      if (this._root) this._renderButtons();
+    }
     if (id == null && this._pointMode) {
       this._pointMode = false;
       this._point = null;
@@ -1376,6 +1526,7 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   async _clean() {
+    if (this._restrict) { await this._saveRestrictions(); return; }
     if (this._obstacle) { await this._ignoreObstacle(); return; }
     if (this._point) { await this._cleanSpot(); return; }
     const ids = this._picked ?? [], zones = this._zones ?? [];
