@@ -281,6 +281,19 @@ def _register_entity_services(platform: entity_platform.EntityPlatform) -> None:
         "async_set_restricted_zone",
     )
     platform.async_register_entity_service(
+        "vacuum_merge_segments",
+        {vol.Required("segments"): vol.All(vol.ExactSequence([vol.Coerce(int)] * 2))},
+        "async_merge_segments",
+    )
+    platform.async_register_entity_service(
+        "vacuum_split_segments",
+        {
+            vol.Required("segment"): vol.Coerce(int),
+            vol.Required("line"): vol.All(vol.ExactSequence([vol.Coerce(int)] * 4)),
+        },
+        "async_split_segments",
+    )
+    platform.async_register_entity_service(
         "vacuum_install_voice_pack",
         {
             vol.Required("language"): cv.string,
@@ -479,6 +492,14 @@ class DreameVacuumEntity(DreameEntity, StateVacuumEntity):
     async def async_set_restricted_zone(self, **kwargs: Any) -> None:
         """Not done through Xiaomi's cloud yet: draw them in the Xiaomi Home app."""
         raise self._not_supported("no-go zones and virtual walls")
+
+    async def async_merge_segments(self, **kwargs: Any) -> None:
+        """Not done through Xiaomi's cloud yet: merge rooms in the Xiaomi Home app."""
+        raise self._not_supported("merging rooms")
+
+    async def async_split_segments(self, **kwargs: Any) -> None:
+        """Not done through Xiaomi's cloud yet: split rooms in the Xiaomi Home app."""
+        raise self._not_supported("splitting rooms")
 
     async def async_install_voice_pack(self, **kwargs: Any) -> None:
         """Voice packs are installed through Valetudo only (docs/VALETUDO.md)."""

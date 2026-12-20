@@ -182,6 +182,8 @@ async def test_dock_action_the_robot_lacks(hass: HomeAssistant) -> None:
     ("service", "data"),
     [
         ("vacuum_set_restricted_zone", {"zones": [[0, 0, 1000, 1000]]}),
+        ("vacuum_merge_segments", {"segments": [1, 2]}),
+        ("vacuum_split_segments", {"segment": 1, "line": [0, 0, 1000, 0]}),
         ("vacuum_install_voice_pack", {"language": "ES", "url": "http://example.com/es.tar.gz"}),
     ],
 )
