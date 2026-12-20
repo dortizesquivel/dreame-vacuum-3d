@@ -169,9 +169,9 @@ class ValetudoAI:
             self._coordinator.async_add_listener(self._on_state),
             self._map.listen(self.on_map),
             self._history.listen(self._on_cleaning),
-            async_track_time_interval(self._hass, self._read_timers, TIMERS_EVERY),
+            async_track_time_interval(self._hass, self.read_timers, TIMERS_EVERY),
         ]
-        self._entry.async_create_background_task(self._hass, self._read_timers(), f"{DOMAIN} ai timers")
+        self._entry.async_create_background_task(self._hass, self.read_timers(), f"{DOMAIN} ai timers")
         if self._map.message:  # the map read before this started
             self.on_map(self._map.message)
 
@@ -568,7 +568,7 @@ class ValetudoAI:
             await self._tell("pick_up", self._t("pick_up_title"), text, items=items)
         return {"items": items, "text": text}
 
-    async def _read_timers(self, _now: datetime | None = None) -> None:
+    async def read_timers(self, _now: datetime | None = None) -> None:
         """Valetudo's timers: a notice before each enabled one's next cleaning."""
         for unsub in self._timer_unsubs:
             unsub()

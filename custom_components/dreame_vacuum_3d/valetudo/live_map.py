@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import replace
 import logging
 import math
 from typing import Any
@@ -98,11 +99,22 @@ class ValetudoLiveMap:
         except ValueError as err:
             _LOGGER.debug("Skipping a Valetudo map: %s", err)
             return
+        self._apply(self._flagged(new))
+
+    @callback
+    def refresh(self) -> None:
+        """The options changed: the last map again, with what the card may offer now."""
+        if self._last is not None:
+            self._apply(self._flagged(self._last))
+
+    def _flagged(self, new: Converted) -> Converted:
+        """The map with what the card may offer on this robot: room edits, the AI."""
+        rooms_part = {k: v for k, v in new.rooms_part.items() if k not in ("room_edits", "ai")}
         if self._room_edits:
-            new.rooms_part["room_edits"] = True
+            rooms_part["room_edits"] = True
         if self._ai_on():
-            new.rooms_part["ai"] = True
-        self._apply(new)
+            rooms_part["ai"] = True
+        return replace(new, rooms_part=rooms_part)
 
     @callback
     def _apply(self, new: Converted) -> None:

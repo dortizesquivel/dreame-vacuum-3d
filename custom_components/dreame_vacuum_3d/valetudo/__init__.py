@@ -95,6 +95,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(live_map.listen(history.on_map))
     entry.async_on_unload(ai.start())
     entry.async_on_unload(assist.register(hass, entry.entry_id, entry.title, ai))
+
+    async def options_changed(_hass: HomeAssistant, _entry: ConfigEntry) -> None:
+        # The options are read as they're needed; the map says now whether the AI is on, and the timers' notices
+        # follow the AI task and the lead.
+        live_map.refresh()
+        await ai.read_timers()
+
+    entry.async_on_unload(entry.add_update_listener(options_changed))
     entry.async_create_background_task(hass, coordinator.run_events(), "dreame_vacuum_3d valetudo state")
     entry.async_on_unload(coordinator.stop)
     return True
