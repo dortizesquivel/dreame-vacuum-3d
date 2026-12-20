@@ -28,6 +28,11 @@ class FakeElement {
   remove() { this.removed = true; }
 
   click(selector) { this.children[selector].listeners.click(); }
+
+  getContext() {
+    this.ctx ??= { canvas: { width: 640, height: 480 }, cleared: 0, clearRect() { this.cleared++; } };
+    return this.ctx;
+  }
 }
 
 const { LiveCamera, cameraError } = await import('../src/camera.js');
@@ -54,9 +59,10 @@ afterEach(() => {
   delete globalThis.document;
 });
 
-function camera(entity = 'vacuum.robot') {
+function camera(entity = 'vacuum.robot', marks = undefined) {
   const host = new FakeElement();
   const cam = new LiveCamera(host, {
+    marks,
     hass: () => ({ callWS: (msg) => sign(msg) }),
     entity: () => entity,
     t: (key) => `<${key}>`,
@@ -190,4 +196,41 @@ test('no robot, no stream', async () => {
   cam.toggle();
   await flush();
   assert.equal(players.length, 0);
+});
+
+test('the marks over the picture: drawn while it plays, and they can be hidden', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const drawn = [];
+  const { cam } = camera('vacuum.robot', (ctx) => { drawn.push(ctx); return true; });
+  const button = cam.el.children['[data-cam="marks"]'];
+  assert.equal(button.hidden, false);
+  assert.equal(button.attributes['aria-pressed'], 'true');
+  assert.equal(button.attributes['aria-label'], '<cameraMarks>');
+  cam.toggle();
+  await flush();
+  t.mock.timers.tick(500);
+  assert.equal(drawn.length, 0);   // nothing until the picture plays
+  players[0].options.onVideoDecode();
+  t.mock.timers.tick(500);
+  assert.equal(drawn.length, 5);
+  const ctx = drawn[0];
+  cam.el.click('[data-cam="marks"]');
+  assert.equal(button.attributes['aria-pressed'], 'false');
+  const cleared = ctx.cleared;
+  t.mock.timers.tick(500);
+  assert.equal(drawn.length, 5);
+  assert.ok(ctx.cleared > cleared);
+  cam.setShowMarks(true);
+  t.mock.timers.tick(100);
+  assert.equal(drawn.length, 7);   // once on turning back on, once on the next tick
+  cam.toggle(false);               // stopping the stream stops drawing
+  t.mock.timers.tick(500);
+  assert.equal(drawn.length, 7);
+});
+
+test('without a way to draw marks there is no marks button', () => {
+  const { cam } = camera();
+  assert.equal(cam.el.children['[data-cam="marks"]'].hidden, true);
+  cam.setShowMarks(true);
+  assert.equal(cam.showMarks, false);
 });

@@ -1017,13 +1017,62 @@ test('in the demo the camera shows the house from the robot', async ({ page }) =
   await expect(cam).toHaveAttribute('data-state', 'live');
   await expect(cam.locator('.cam-msg')).toBeHidden();
   // Something drawn: the picture isn't one flat colour.
-  const colours = await cam.locator('canvas').evaluate((c) => {
+  const colours = await cam.locator('canvas').first().evaluate((c) => {
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, seen = new Set();
     for (let i = 0; i < d.length; i += 4 * 97) seen.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
     return seen.size;
   });
   expect(colours).toBeGreaterThan(20);
   expect(errors).toEqual([]);
+});
+
+test('over the camera\'s picture, what the robot knows; and in 3D, the wedge its camera sees', async ({ page }) => {
+  const errors = await open(page, '&camera&start');
+  await run(page, 300);   // a path, and what it found on the way
+  const card = page.locator('dreame-vacuum-3d-card');
+  await card.locator('[data-camera]').click();
+  const cam = card.locator('.cam');
+  await expect(cam).toHaveAttribute('data-state', 'live');
+  const cone = () => page.evaluate(() => window.demo.card._scene.robot.userData.cone.visible);
+  expect(await cone()).toBe(true);
+  const drawn = () => cam.locator('canvas.cam-marks').evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i]) n++;
+    return n;
+  });
+  await expect.poll(drawn).toBeGreaterThan(500);
+  const marks = cam.locator('[data-cam="marks"]');
+  await expect(marks).toHaveAttribute('aria-pressed', 'true');
+  await marks.click();
+  await expect(marks).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(drawn).toBe(0);
+  await cam.locator('[data-cam="close"]').click();
+  expect(await cone()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('camera options: how its camera sees, and the marks off at first; wrong ones say what is wrong', async ({ page }) => {
+  await open(page);
+  const result = await page.evaluate(() => {
+    const { card } = window.demo;
+    const config = card._config;
+    card.setConfig({ ...config, camera: { fov: 90, tilt: 0, marks: false } });
+    const ok = card._config.camera;
+    const shown = card._camera.showMarks;
+    const errors = [{ fov: 5 }, { height: 'low' }, { marks: 'yes' }, 'on'].map((camera) => {
+      try { card.setConfig({ ...config, camera }); return null; } catch (e) { return e.message; }
+    });
+    return { ok, shown, errors };
+  });
+  expect(result.ok).toEqual({ fov: 90, height: 0.09, tilt: 0, marks: false });
+  expect(result.shown).toBe(false);
+  expect(result.errors).toEqual([
+    '"camera.fov" must be a number from 20 to 170',
+    '"camera.height" must be a number from 0 to 0.5',
+    '"camera.marks" must be true or false',
+    '"camera" must be true, false, or the camera\'s options: { fov, height, tilt, marks }',
+  ]);
 });
 
 test('without camera: true there is no camera button', async ({ page }) => {

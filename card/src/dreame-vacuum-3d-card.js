@@ -1,6 +1,6 @@
 import { LiveCamera } from './camera.js';
 import { appendPath, normalizeModel, roomAt, routineRooms } from './model.js';
-import { VacuumScene } from './scene.js';
+import { EYE, VacuumScene } from './scene.js';
 import { readTheme } from './theme.js';
 import { thingLabel } from './things.js';
 
@@ -76,6 +76,7 @@ const STRINGS = {
     theSpot: 'around the spot', going: 'On its way to the spot',
     ignore: 'Ignore it', avoid: 'Avoid it again', ignored: '{thing}: the robot goes over it', avoided: '{thing}: the robot avoids it',
     camera: "The robot's camera, live", cameraLive: 'Live', cameraExpand: 'Enlarge', cameraShrink: 'Make smaller',
+    cameraMarks: 'What the robot knows, over the picture',
     cameraConnecting: 'Connecting to the camera…', cameraLost: 'The camera stopped; trying again…',
     cameraOff: "Turn on the live camera in the integration's options.",
     cameraNoStream: "The robot's camera isn't streaming: turn it on in Valetudo (Robot settings → Misc → Camera).",
@@ -106,6 +107,7 @@ const STRINGS = {
     theSpot: 'alrededor del punto', going: 'De camino al punto',
     ignore: 'Ignorarlo', avoid: 'Volver a evitarlo', ignored: '{thing}: el robot pasa por encima', avoided: '{thing}: el robot lo evita',
     camera: 'La cámara del robot, en directo', cameraLive: 'En directo', cameraExpand: 'Agrandar', cameraShrink: 'Reducir',
+    cameraMarks: 'Lo que sabe el robot, sobre la imagen',
     cameraConnecting: 'Conectando con la cámara…', cameraLost: 'La cámara se ha cortado; reintentando…',
     cameraOff: 'Activa la cámara en directo en las opciones de la integración.',
     cameraNoStream: 'La cámara del robot no está emitiendo: actívala en Valetudo (Ajustes del robot → Varios → Cámara).',
@@ -211,10 +213,11 @@ const STYLE = `
     transition: width .2s var(--dv-ease); }
   .cam[data-expanded="true"] { inset: 10px; width: auto; aspect-ratio: auto; }
   .viewport .cam canvas { width: 100%; height: 100%; object-fit: contain; }
+  .viewport .cam canvas.cam-marks { position: absolute; inset: 0; pointer-events: none; }
   .cam-msg { position: absolute; inset: 0; display: grid; place-content: center; padding: 12px; text-align: center; font-size: 12px;
     line-height: 1.4; color: #fff; background: rgba(0, 0, 0, .55); }
   .cam-bar { position: absolute; top: 6px; left: 6px; right: 6px; display: flex; align-items: center; gap: 4px; }
-  .cam-live { margin-right: auto; display: flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+  .cam-live { margin-right: auto; display: flex; white-space: nowrap; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px;
     font-weight: 600; color: #fff; background: rgba(0, 0, 0, .5); }
   .cam-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #9e9e9e; }
   .cam[data-state="live"] .cam-live::before { background: #e53935; animation: dv-blink 1.6s ease-in-out infinite; }
@@ -349,6 +352,26 @@ const STYLE = `
 `;
 
 /** Make node `a` the same as `b`, keeping a's nodes where they have the same shape; where not, b's replace them. */
+/**
+ * The card's `camera`: false, or the robot's camera for its picture and the marks over it. true takes an X10+'s; an
+ * object can say how wide it sees (`fov`, degrees across), how high it is (`height`, m), how far down it looks (`tilt`,
+ * degrees), and whether the marks show at first (`marks`).
+ */
+function cameraConfig(cam) {
+  if (cam === false) return false;
+  if (cam !== true && (typeof cam !== 'object' || cam === null || Array.isArray(cam))) {
+    throw new Error('"camera" must be true, false, or the camera\'s options: { fov, height, tilt, marks }');
+  }
+  const o = cam === true ? {} : cam;
+  const num = (key, min, max) => {
+    const v = o[key] ?? EYE[key];
+    if (typeof v !== 'number' || !(v >= min && v <= max)) throw new Error(`"camera.${key}" must be a number from ${min} to ${max}`);
+    return v;
+  };
+  if (o.marks != null && typeof o.marks !== 'boolean') throw new Error('"camera.marks" must be true or false');
+  return { fov: num('fov', 20, 170), height: num('height', 0, 0.5), tilt: num('tilt', -60, 60), marks: o.marks !== false };
+}
+
 function patch(a, b) {
   if (a.nodeName !== b.nodeName || a.childNodes.length !== b.childNodes.length) {
     a.replaceWith(b);
@@ -384,7 +407,7 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     const effects = typeof fx === 'boolean' ? { dust: fx, wet: fx } : { dust: fx.dust !== false, wet: fx.wet !== false };
     if (config.controls != null && typeof config.controls !== 'boolean') throw new Error('"controls" must be true or false');
-    if (config.camera != null && typeof config.camera !== 'boolean') throw new Error('"camera" must be true or false');
+    const camera = cameraConfig(config.camera ?? false);
     const routines = config.routines ?? [];
     if (!Array.isArray(routines) || !routines.every((r) => Array.isArray(r?.rooms) && r.rooms.length
       && r.rooms.every((x) => typeof x === 'number' || (typeof x === 'string' && x.trim())))) {
@@ -392,7 +415,7 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     const other = this._config && this._config.entity !== config.entity;
     this._config = {
-      ...config, height, dryTime, routines, effects, view: config.view ?? '3d', labels: config.labels !== false, model: normalizeModel(config.model),
+      ...config, height, dryTime, routines, effects, camera, view: config.view ?? '3d', labels: config.labels !== false, model: normalizeModel(config.model),
     };
     if (this._sub && this._subEntity !== config.entity) this._unsubscribe();
     if (other) {   // another robot: nothing of the last one's
@@ -575,6 +598,7 @@ class DreameVacuum3DCard extends HTMLElement {
     this._configureScene();
     s.setView(this._view, true);
     s.setFollow(!!this._follow);
+    if (this._camera?.open) s.setEyeCone(true, this._config.camera?.fov);
     if (this._hass) {
       this._applyTheme();
       this._renderHead();
@@ -607,9 +631,16 @@ class DreameVacuum3DCard extends HTMLElement {
     this._els.camera.hidden = !c.camera;
     if (c.camera && !this._camera) {
       this._camera = new LiveCamera(this._els.viewport, {
-        hass: () => this._hass, entity: () => this._config?.entity, t: (key) => this._t(key), onToggle: () => this._renderButtons(),
+        hass: () => this._hass, entity: () => this._config?.entity, t: (key) => this._t(key),
+        onToggle: (open) => {
+          this._scene?.setEyeCone(open, this._config.camera?.fov);
+          this._renderButtons();
+        },
+        // What the robot knows, over its picture: drawn from where its camera is in the 3D scene.
+        marks: (ctx) => !!this._scene?.drawEye(ctx, this._config.camera),
       });
       this._camera.setOnScreen(this.isConnected);
+      this._camera.setShowMarks(c.camera.marks);
     } else if (!c.camera && this._camera) {
       this._camera.dispose();
       this._camera = null;
