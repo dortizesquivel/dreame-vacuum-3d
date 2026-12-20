@@ -4,7 +4,7 @@ A robot on [Valetudo](VALETUDO.md) has a camera: it photographs the obstacles it
 
 The integration talks to no model itself: it uses Home Assistant's [AI task](https://www.home-assistant.io/integrations/ai_task/), so any integration that offers one works (OpenAI, Google Gemini, Anthropic, Ollama, or a local OpenAI-compatible server such as LM Studio or llama.cpp). The model has to see pictures. **The pictures go only to the AI task you choose**: with a model on your own network, they never leave home.
 
-It was made with Gemma 4 (26B A4B, vision) in LM Studio, through the *Local LLM Server* integration; an obstacle takes it about 15 seconds on an M-series Mac.
+A model of 20 to 30 billion parameters that sees pictures, on a computer with a recent GPU or Apple silicon, takes some 10 to 20 seconds per picture; that is fast enough, since nothing waits for it.
 
 ## Turning it on
 
