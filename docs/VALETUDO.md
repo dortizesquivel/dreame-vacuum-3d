@@ -115,6 +115,12 @@ The card draws what the robot keeps to: no-go zones red and no-mop zones purple 
   ```
 - Through Xiaomi's cloud the service says it isn't supported: draw them in the Xiaomi Home app.
 
+## Merging and splitting rooms
+
+- **`dreame_vacuum_3d.vacuum_merge_segments`**: `segments: [a, b]`, two rooms that touch; `PUT MapSegmentEditCapability {action: join_segments}`. Valetudo keeps the first's id and name.
+- **`dreame_vacuum_3d.vacuum_split_segments`**: `segment` and `line: [x0, y0, x1, y1]` in the map's mm, across the room from wall to wall; `{action: split_segment, pA, pB}`. The new room gets a new id and no name: rename it with `vacuum_rename_segment`.
+- The robot sends the new map at once; the card redraws the rooms. Names are Tasshack's. Through Xiaomi's cloud they say they aren't supported.
+
 ## Live camera
 
 Valetudo's `DuststreamingCapability/stream` is an endless MPEG-TS response with MPEG-1 video (640×480, 30 fps, about 1 Mbit/s). Home Assistant's `stream` component only remuxes H.264/HEVC, and the card can't fetch the robot directly (another origin, basic auth). So:
@@ -136,7 +142,7 @@ Planned in order; each is its own pull request.
 4. **Editing them in the card**: draw and delete zones and walls on the floor, then save them to the robot with that service.
 5. **Obstacle photos.** With the cloud they would mean uploading floor-level photos to Xiaomi (so not planned); with Valetudo they stay on the robot. Tapping an obstacle in the card shows its photo (`ObstacleImagesCapability/img/<id>`, through the same kind of relay as the camera).
 6. **Local cleaning history.** Valetudo keeps none: record each cleaning (start, duration, area, rooms, the path) in Home Assistant's storage when the robot goes from cleaning to docked, so the card's history, replays and coverage work as with the cloud.
-7. **Room edits**: merge and split rooms with services under Tasshack's names (renaming is done), mapped to `MapSegmentEditCapability`; then in the card.
+7. **Room edits** (services done: `vacuum_merge_segments` and `vacuum_split_segments`, see Merging and splitting rooms). Next: doing it in the card.
 8. **Dock state badges** for the station (emptying, washing, drying) from `DockStatusStateAttribute`.
 
 ## Not planned

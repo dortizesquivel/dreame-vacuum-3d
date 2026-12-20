@@ -249,6 +249,36 @@ async def test_unsupported_and_failing_commands(hass: HomeAssistant, aioclient_m
         await hass.services.async_call("vacuum", "start", vac, blocking=True)
 
 
+async def test_merge_and_split_rooms(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    entry = await _setup(hass, aioclient_mock)
+    aioclient_mock.put(f"{CAP}/MapSegmentEditCapability", text="OK")
+    vac = {"entity_id": "vacuum.dreame_x10"}
+    aioclient_mock.mock_calls.clear()
+    await hass.services.async_call(DOMAIN, "vacuum_merge_segments", {**vac, "segments": [3, "4"]}, blocking=True)
+    # The line in the map's mm, to Valetudo's cm: x = (mm + 32768) / 10, y = 6554 - (mm + 32768) / 10.
+    await hass.services.async_call(
+        DOMAIN, "vacuum_split_segments", {**vac, "segment": 3, "line": [-27768, 27772, -27768, 27272]}, blocking=True
+    )
+    assert _puts(aioclient_mock) == [
+        ("/MapSegmentEditCapability", {"action": "join_segments", "segment_a_id": "3", "segment_b_id": "4"}),
+        (
+            "/MapSegmentEditCapability",
+            {"action": "split_segment", "segment_id": "3", "pA": {"x": 500, "y": 500}, "pB": {"x": 500, "y": 550}},
+        ),
+    ]
+    with pytest.raises(vol.Invalid):
+        await hass.services.async_call(DOMAIN, "vacuum_merge_segments", {**vac, "segments": [3]}, blocking=True)
+
+    # A robot that can't edit its rooms says so.
+    entry.runtime_data.coordinator.capabilities.discard("MapSegmentEditCapability")
+    for service, data in (
+        ("vacuum_merge_segments", {"segments": [3, 4]}),
+        ("vacuum_split_segments", {"segment": 3, "line": [0, 0, 1, 1]}),
+    ):
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(DOMAIN, service, {**vac, **data}, blocking=True)
+
+
 async def test_set_restricted_zone(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     entry = await _setup(hass, aioclient_mock)
     aioclient_mock.put(f"{CAP}/CombinedVirtualRestrictionsCapability", text="OK")

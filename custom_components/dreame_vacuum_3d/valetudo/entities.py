@@ -33,6 +33,7 @@ from .voice import install as install_voice_pack
 
 CAP = "/robot/capabilities/"
 RESTRICTIONS = "CombinedVirtualRestrictionsCapability"
+SEGMENT_EDIT = "MapSegmentEditCapability"
 SPOT_HALF = 750  # mm: a spot clean is a 1.5 m square around the point, like the robot's own spot clean
 
 # Valetudo preset ↔ the cloud backend's option names (so the card's labels and translations apply).
@@ -284,6 +285,24 @@ class ValetudoVacuum(ValetudoEntity, StateVacuumEntity):
             f"{CAP}MapSegmentRenameCapability",
             {"action": "rename_segment", "segment_id": str(segment_id), "name": segment_name},
         )
+
+    @command
+    async def async_merge_segments(self, segments: list[int]) -> None:
+        """Join two rooms that touch into one: the first keeps its id and name."""
+        if SEGMENT_EDIT not in self.coordinator.capabilities:
+            raise unsupported("merging rooms")
+        a, b = segments
+        await self.client.put(
+            f"{CAP}{SEGMENT_EDIT}", {"action": "join_segments", "segment_a_id": str(a), "segment_b_id": str(b)}
+        )
+
+    @command
+    async def async_split_segments(self, segment: int, line: list[int]) -> None:
+        """Split a room in two along a line, given in the map's mm, across it from wall to wall."""
+        if SEGMENT_EDIT not in self.coordinator.capabilities:
+            raise unsupported("splitting rooms")
+        ends = line_points(*line)
+        await self.client.put(f"{CAP}{SEGMENT_EDIT}", {"action": "split_segment", "segment_id": str(segment), **ends})
 
     @command
     async def async_set_restricted_zone(
