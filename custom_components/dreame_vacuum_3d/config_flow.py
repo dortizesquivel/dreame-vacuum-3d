@@ -50,6 +50,7 @@ from .const import (
     CONF_COEXIST,
     CONF_CONSUMABLE_THRESHOLD,
     CONF_DID,
+    CONF_HOUSE_FRAMES,
     CONF_NOTIFY,
     COUNTRIES,
     DEFAULT_AI_LEAD,
@@ -507,6 +508,7 @@ class DreameVacuum3DOptionsFlow(OptionsFlow):
         return vol.Schema(
             {
                 vol.Required(CONF_CAMERA, default=options.get(CONF_CAMERA, False)): bool,
+                vol.Required(CONF_HOUSE_FRAMES, default=options.get(CONF_HOUSE_FRAMES, False)): bool,
                 vol.Optional(CONF_AI_TASK, description={"suggested_value": task} if task else None): EntitySelector(
                     EntitySelectorConfig(domain="ai_task")
                 ),

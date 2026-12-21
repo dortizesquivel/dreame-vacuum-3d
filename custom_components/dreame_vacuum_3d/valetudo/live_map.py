@@ -33,6 +33,7 @@ class ValetudoLiveMap:
         operation_mode: Callable[[], str | None],
         room_edits: bool = False,
         ai_on: Callable[[], bool] = lambda: False,
+        views: Callable[[], int] = lambda: 0,
     ) -> None:
         self._hass = hass
         self._client = client
@@ -40,6 +41,7 @@ class ValetudoLiveMap:
         self._operation_mode = operation_mode
         self._room_edits = room_edits  # the robot merges and splits rooms: the card offers it
         self._ai_on = ai_on  # the AI is on (docs/AI.md): the card asks it about obstacles and rooms
+        self._views = views  # when the frames for a 3D model last changed (0: none): the card offers them
         self._stop = asyncio.Event()
         self._frame = 0
         self._last: Converted | None = None
@@ -108,12 +110,14 @@ class ValetudoLiveMap:
             self._apply(self._flagged(self._last))
 
     def _flagged(self, new: Converted) -> Converted:
-        """The map with what the card may offer on this robot: room edits, the AI."""
-        rooms_part = {k: v for k, v in new.rooms_part.items() if k not in ("room_edits", "ai")}
+        """The map with what the card may offer on this robot: room edits, the AI, the frames for a 3D model."""
+        rooms_part = {k: v for k, v in new.rooms_part.items() if k not in ("room_edits", "ai", "views")}
         if self._room_edits:
             rooms_part["room_edits"] = True
         if self._ai_on():
             rooms_part["ai"] = True
+        if views := self._views():
+            rooms_part["views"] = views
         return replace(new, rooms_part=rooms_part)
 
     @callback

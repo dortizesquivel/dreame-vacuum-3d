@@ -1372,3 +1372,29 @@ test('the room the robot left around each obstacle: a ring and its size, toggled
   expect(errors).toEqual([]);
 });
 
+
+test('⤓ downloads the floor plan, and with the camera\'s frames kept, a zip of both from the integration', async ({ page }) => {
+  await open(page, '&camera');
+  const button = page.locator('dreame-vacuum-3d-card [data-download]');
+  await expect(button).toHaveAttribute('aria-label', /floor plan \(JSON\)/);
+  const got = await page.evaluate(async () => {
+    const { card } = window.demo, asked = [], saved = [];
+    HTMLAnchorElement.prototype.click = function () { saved.push([this.getAttribute('href'), this.download]); };
+    const hass = card.hass;
+    card.hass = { ...hass, callWS: async (msg) => { asked.push(msg); return { path: `${msg.path}&authSig=x` }; } };
+    await card._download();
+    // The integration says it keeps frames, in a message with the rooms; one without says it no longer does.
+    card._onMap({ ...card._map, views: 1700000000 });
+    const label = card.shadowRoot.querySelector('[data-download]').getAttribute('aria-label');
+    await card._download();
+    card._onMap({ ...Object.fromEntries(Object.entries(card._map).filter(([k]) => k !== 'views')) });
+    const after = card.shadowRoot.querySelector('[data-download]').getAttribute('aria-label');
+    card.hass = hass;
+    return { asked, saved, label, after };
+  });
+  expect(got.saved[0][1]).toMatch(/^floor-plan-.*\.json$/);
+  expect(got.label).toMatch(/frames, for a 3D model \(zip\)/);
+  expect(got.asked).toEqual([{ type: 'auth/sign_path', path: '/api/dreame_vacuum_3d/house/vacuum.demo?fov=100&height=0.09&tilt=-8', expires: 60 }]);
+  expect(got.saved[1]).toEqual(['/api/dreame_vacuum_3d/house/vacuum.demo?fov=100&height=0.09&tilt=-8&authSig=x', expect.stringMatching(/^house-.*\.zip$/)]);
+  expect(got.after).toMatch(/floor plan \(JSON\)/);
+});

@@ -1,6 +1,6 @@
 # Make a 3D model of your house from photos
 
-The card draws the robot on a 3D model of your house. This is a prompt for an AI coding agent that can run commands on your computer, such as Claude Code: it turns phone photos of each room into one model of the whole house, placed on the robot's own floor plan so the robot lands in the right spot without any calibration. It adapts the [room prompt of the mmWave 3D Card](https://github.com/dortizesquivel/mmwave-3d-card/blob/main/demo/models/living-room/prompt.md), which builds one room, to a house: the robot's map gives every room's outline and where the rooms are relative to each other, and the photos give the heights, the openings, the furniture and the textures.
+The card draws the robot on a 3D model of your house. This is a prompt for an AI coding agent that can run commands on your computer, such as Claude Code: it turns phone photos of each room (or [the robot's own camera frames](#with-the-robots-own-camera-valetudo)) into one model of the whole house, placed on the robot's own floor plan so the robot lands in the right spot without any calibration. It adapts the [room prompt of the mmWave 3D Card](https://github.com/dortizesquivel/mmwave-3d-card/blob/main/demo/models/living-room/prompt.md), which builds one room, to a house: the robot's map gives every room's outline and where the rooms are relative to each other, and the photos give the heights, the openings, the furniture and the textures.
 
 ## What you need
 
@@ -67,6 +67,51 @@ one line per iteration. Keep everything on my computer: don't upload the photos 
      dock: { position: [x, 0, z], heading: <deg> }
      style: textured        # or futuristic
 ```
+
+## With the robot's own camera (Valetudo)
+
+A robot on [Valetudo](VALETUDO.md) with a camera can take the photos itself. Turn on **Keep camera frames for a 3D model of the house** in the robot's options (with the live camera); while it cleans, a frame of its camera is kept every few seconds with where the robot was and where it faced. After a cleaning, the card's **⤓** downloads `house-<map id>.zip`: the floor plan (`floor-plan.json`, as above), the frames (`frames/`) and `frames.json`, which says where each frame was taken:
+
+```json
+{"camera": {"fov": 100, "height": 0.09, "tilt": -8, "ahead": 0.175},
+ "frames": [{"file": "frames/1797000000-view-0.jpg", "x": 3120, "y": -1840, "a": 90, "w": 640, "h": 360, "t": 1797000000}]}
+```
+
+`x`, `y` and `a` are the robot's pose in the floor plan's frame (mm, degrees counterclockwise from +x). The camera is `ahead` m in front of the robot's centre, `height` m over the floor, sees `fov` degrees across the picture and looks `tilt` degrees down (negative: up), as the card's camera options have it. So the cameras are known, give or take a few centimetres and a couple of degrees: the step the phone photos spend most work on is done.
+
+What the frames can't do: the camera is 9 cm off the floor, so it never sees a ceiling, and sees the top of a wall only from a few metres away; the video is small and a little blurred. Rooms come out with their walls, doors and furniture in place and to size, and the lower part of each surface textured; above about a metre they need a plain colour, or a few phone photos of each room in the same folder as the frames (the agent places those as in step 4). One cleaning with the doors open is enough; the zip keeps one frame for each half metre and 30° of heading, the latest.
+
+To use them, replace the prompt's **Photos** line with these, and its step 3 with the one below:
+
+```text
+Photos: {PATH TO house-<id>.zip}, unzipped: frames taken by the robot vacuum's own camera, 9 cm off the floor, each with
+its camera's pose in frames.json; and {OPTIONAL: FOLDER WITH PHONE PHOTOS, one subfolder per room}.
+
+3. Cameras. frames.json gives each frame's camera: its centre is at (x + ahead·1000·cos a, y + ahead·1000·sin a) mm
+   and `height` m up; it faces heading a, pitched up by -tilt degrees, with no roll; its horizontal field of view is
+   `fov` degrees across the picture's width (a pinhole; the lens bends a little near the edges). In the model's frame
+   that is X = x / 1000, Z = -y / 1000. Check them first: draw the floor plan's wall edges at the floor (y = 0) over a
+   dozen frames from these cameras; they should land on the walls' feet within a few pixels. Then treat the poses as a
+   strong prior in step 4 (a few centimetres and 2 degrees each). Frames that are blurred, dark, or look straight at a
+   wall closer than 30 cm add little: leave them out. Phone photos, if any, are placed as in the original step 3.
+   With the cameras known there is little to refine: spend the time on the footprints and the heights.
+   Footprints: the "255" cells along each room's outline are its walls; groups of them touching a wall are furniture
+   against it or a chimney breast, groups inside are free-standing furniture. A table or chair may show only as its
+   legs: group nearby dots into one footprint, and check each one against the frames.
+   Ceiling height: down each column of each frame, find the strongest edge where the ray meets the room's outer walls
+   between 1.8 and 4 m up, and make a histogram of those heights over all the frames. Door tops (about 2.03 m) and
+   window tops show as peaks too; the ceiling is usually the highest strong one. Check it against a door seen whole,
+   or the phone photos, and tell me if they disagree.
+   Furniture heights: down each column, take the topmost strong edge where the ray enters the piece's footprint, and
+   use the most common height over many frames. That is the top of the face nearest the camera: a backrest set back
+   reads lower, so raise sofas and armchairs by eye from a few frames. Don't judge heights by the colours agreeing
+   between frames: in front of a plain wall, empty air looks consistent too.
+   Textures (step 6): the camera never sees the top of anything: give tops the colour of the upper part of their
+   sides. When baking the floor, mask the dock and anything on it, or they smear across it. About 100 px per metre is
+   enough for these frames.
+```
+
+Tried on 408 frames rendered at 9 cm from the demo's made-up living room (ideal frames: exact poses, no blur), the agent rebuilt it as the same room: the walls full height with the window, the door, the bookcase and the fireplace; the floor with its wood and rug; the sofa, the table, the armchair and the bookcase in place and about the right size. The tops of the furniture came out plain and the sofa's backrest was lost. A real robot's frames are blurrier and its poses a few centimetres off, so expect less.
 
 ## Then, in Home Assistant
 

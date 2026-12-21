@@ -51,6 +51,7 @@ from .protocol.miio import MiioClient
 from .protocol.miio_codec import MiioError
 from .protocol.miot import Send
 from .valetudo.stream import setup_view as setup_camera_view
+from .valetudo.views import HouseView
 from .valetudo.voice import setup_view as setup_voice_pack_view
 from .websocket import async_register_websocket
 
@@ -103,6 +104,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async_register_websocket(hass)
     setup_camera_view(hass)
     hass.http.register_view(PictureView())
+    hass.http.register_view(HouseView())
     setup_voice_pack_view(hass)
     await hass.http.async_register_static_paths([StaticPathConfig(CARD_URL, str(CARD), cache_headers=False)])
     # The content hash in the URL makes browsers fetch the card again after an update.
@@ -213,6 +215,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: DreameConfigEntry) -> N
     await _obstacle_store(hass, entry).async_remove()
     await _history_store(hass, entry).async_remove()
     await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.ai").async_remove()
+    await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.views").async_remove()
     await hass.async_add_executor_job(remove_pictures, hass, entry.entry_id)
 
 

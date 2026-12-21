@@ -114,6 +114,7 @@
         "description": "The live camera lets the 3D card show what the robot's camera sees. It also needs camera streaming turned on in Valetudo (Robot settings → Misc → Camera).\n\nAI: choose an AI task (a model that sees pictures, ideally one at home) and the robot's pictures are looked at: what each obstacle is, a summary after each cleaning with what is left to pick up, a warning about a pet's mess or water on the floor, and why it stopped on an error. See docs/AI.md.",
         "data": {
           "camera": "Live camera in the card",
+          "house_frames": "Keep camera frames for a 3D model of the house (needs the camera)",
           "ai_task": "AI task",
           "ai_notify": "Send its messages to",
           "ai_inventory": "Look around while it cleans (needs the camera)",
@@ -123,6 +124,7 @@
         "data_description": {
           "ai_task": "Leave empty to turn the AI off. The pictures go only to this AI task.",
           "ai_notify": "Notify services, such as mobile_app_your_phone. Without any, they're persistent notifications.",
+          "house_frames": "While it cleans, a frame of the camera every few seconds, with where the robot was. The card's ⤓ then downloads them with the floor plan, to build a 3D model of the house from them (docs/house-model.md). They stay in Home Assistant; turning this off deletes them.",
           "ai_inventory": "A frame of the camera now and then while it cleans says what is where, under the furniture too; ask Assist where it saw something. The frames are kept 30 days.",
           "ai_lead": "Minutes before each of Valetudo's timers; 0 for never."
         }

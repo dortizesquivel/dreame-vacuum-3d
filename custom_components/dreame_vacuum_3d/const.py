@@ -13,6 +13,7 @@ CONF_CAMERA = "camera"
 CONF_COEXIST = "coexist"
 CONF_CONSUMABLE_THRESHOLD = "consumable_threshold"
 CONF_DID = "did"
+CONF_HOUSE_FRAMES = "house_frames"
 CONF_NOTIFY = "notify"
 
 DEFAULT_COEXIST = True

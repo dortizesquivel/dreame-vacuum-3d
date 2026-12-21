@@ -21,6 +21,7 @@ from .client import ValetudoAuthError, ValetudoClient, ValetudoError
 from .coordinator import ValetudoCoordinator
 from .history import ValetudoHistory
 from .live_map import ValetudoLiveMap
+from .views import ValetudoViews
 
 PLATFORMS: list[str] = ["vacuum", "sensor", "binary_sensor", "select", "button", "number"]
 PRESETS = {
@@ -39,6 +40,7 @@ class ValetudoRuntimeData:
     map: ValetudoLiveMap
     history: ValetudoHistory
     ai: ValetudoAI
+    views: ValetudoViews
 
 
 def client_for(hass: HomeAssistant, data: dict[str, Any]) -> ValetudoClient:
@@ -66,6 +68,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await coordinator.async_config_entry_first_refresh()
 
     listeners = hass.data[MAP_LISTENERS].setdefault(entry.entry_id, [])
+    views: ValetudoViews | None = None
     live_map = ValetudoLiveMap(
         hass,
         client,
@@ -73,12 +76,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         lambda: coordinator.data.presets.get("operation_mode"),
         room_edits="MapSegmentEditCapability" in capabilities,
         ai_on=lambda: bool(entry.options.get(CONF_AI_TASK)),
+        views=lambda: views.stamp if views and views.views else 0,
     )
     history = ValetudoHistory(hass, coordinator, client, lambda: live_map.message, history_store(hass, entry))
     await history.async_load()
     ai = ValetudoAI(hass, entry, coordinator, client, live_map, history, ai_store(hass, entry))
     await ai.async_load()
-    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history, ai)
+    views = ValetudoViews(hass, entry, coordinator, client, live_map, views_store(hass, entry))
+    await views.async_load()
+    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history, ai, views)
 
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
@@ -94,13 +100,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(history.start())
     entry.async_on_unload(live_map.listen(history.on_map))
     entry.async_on_unload(ai.start())
+    entry.async_on_unload(views.start())
     entry.async_on_unload(assist.register(hass, entry.entry_id, entry.title, ai))
 
     async def options_changed(_hass: HomeAssistant, _entry: ConfigEntry) -> None:
         # The options are read as they're needed; the map says now whether the AI is on, and the timers' notices
-        # follow the AI task and the lead.
+        # follow the AI task and the lead; the 3D model's frames go when they're turned off.
         live_map.refresh()
         await ai.read_timers()
+        await views.options_changed()
 
     entry.async_on_unload(entry.add_update_listener(options_changed))
     entry.async_create_background_task(hass, coordinator.run_events(), "dreame_vacuum_3d valetudo state")
@@ -116,6 +124,11 @@ def history_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, An
 def ai_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
     """What the AI saw (the pictures are beside it, see pictures.py)."""
     return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.ai")
+
+
+def views_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
+    """The frames kept for a 3D model of the house (the pictures are beside the AI's, see pictures.py)."""
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.views")
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
