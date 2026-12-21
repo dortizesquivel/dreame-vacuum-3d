@@ -112,7 +112,11 @@ export class VacuumScene {
     this._onTouch = (e) => { if (e.pointerType === 'touch') this.controls.enableZoom = true; };
     container.addEventListener('wheel', this._onWheel, { capture: true, passive: true });
     container.addEventListener('pointerdown', this._onTouch, { capture: true, passive: true });
-    this.controls.addEventListener('change', () => { this.dirty = true; });
+    // The person moves the camera: once it has stopped (damping glides on after the hand lets go), where it is goes to
+    // onCamera. A tap moves nothing, so it keeps nothing.
+    this.controls.addEventListener('change', () => { this.dirty = true; if (this.handling) this.moved = true; });
+    this.controls.addEventListener('start', () => { this.handling = true; this.moved = false; });
+    this.controls.addEventListener('end', () => { this.handling = false; this.settling ||= this.moved; });
 
     this.scene.add(new HemisphereLight(0xffffff, 0x8a8f99, 2.0));
     this.sun = new DirectionalLight(0xffffff, 1.4);
@@ -157,6 +161,11 @@ export class VacuumScene {
     this.view = '3d';
     this.follow = false;
     this.framed = false;
+    this.kept = null;         // where the person left the camera: { view, pos, target }; a resize keeps it there
+    this.handling = false;
+    this.moved = false;
+    this.settling = false;
+    this.onCamera = null;
     this.glide = null;
     this.queue = [];          // poses still to glide to, each with the path's points on the way: { x, z, h, via }
     this.pathFirst = null;    // the path's first point and its length so far: to tell where it grew
@@ -252,9 +261,10 @@ export class VacuumScene {
     const sameHouse = this.modelBox && model && ['url', 'scale', 'upRotX'].every((k) => model[k] === this.model[k]);
     this.modelSig = sig;
     this.model = model;
-    if (!sameHouse) {
+    if (!sameHouse) {   // another house: framed afresh, wherever the camera was left
       this.modelBox = null;
       this.framed = false;
+      this.kept = null;
     }
     this.holo = null;
     clearGroup(this.modelGroup);
@@ -271,7 +281,7 @@ export class VacuumScene {
       else root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => modelMaterial(m, model.opacity)); });
       this.modelGroup.updateMatrixWorld(true);
       this.modelBox = new Box3().setFromObject(this.modelGroup);
-      if (!sameHouse) this.framed = false;
+      if (!sameHouse && !this.kept) this.framed = false;   // put back where the person left it while this loaded: it stays
       this._modelChanged();
     }).catch((err) => {
       if (this.modelSig === sig) this.onModelError?.(err);
@@ -781,6 +791,7 @@ export class VacuumScene {
   /** view: '3d' (from above at an angle) or 'plan' (straight down, the map's +y up the screen). */
   setView(name, instant = false) {
     this.view = name;
+    this.kept = null;
     const box = this._bounds();
     if (box.isEmpty()) return;
     this.framed = true;
@@ -801,6 +812,28 @@ export class VacuumScene {
       this.tween = { t0: performance.now(), dur: 800, pos, target: center, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
     }
     this.dirty = true;
+  }
+
+  /** Where the camera is, as onCamera gives it and putCamera takes it back. */
+  cameraAt() {
+    const r = (v) => v.toArray().map((n) => Math.round(n * 1000) / 1000);
+    return { view: this.view, pos: r(this.camera.position), target: r(this.controls.target) };
+  }
+
+  /** Put the camera back where the person left it (cameraAt's), instead of framing the house; false if it isn't one. */
+  putCamera(at) {
+    const xyz = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+    if (!at || !['3d', 'plan'].includes(at.view) || !xyz(at.pos) || !xyz(at.target)) return false;
+    this.view = at.view;
+    this.tween = null;
+    this.camera.position.fromArray(at.pos);
+    this.controls.target.fromArray(at.target);
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, this.camera.position.distanceTo(this.controls.target) * 1.5);
+    this.controls.update();
+    this.kept = this.cameraAt();
+    this.framed = true;
+    this.dirty = true;
+    return true;
   }
 
   setFollow(on) {
@@ -938,6 +971,7 @@ export class VacuumScene {
     const d = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, offset.length() / factor));
     this.camera.position.copy(this.controls.target).add(offset.setLength(d));
     this.controls.update();
+    this.settling = true;
     this.dirty = true;
   }
 
@@ -1130,7 +1164,8 @@ export class VacuumScene {
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    if (this.framed && !this.follow) this.setView(this.view, true);   // following, the camera stays on the robot
+    // Following, the camera stays on the robot; where the person left it, it stays there.
+    if (this.framed && !this.follow && !this.kept) this.setView(this.view, true);
     this.dirty = true;
   }
 
@@ -1196,6 +1231,13 @@ export class VacuumScene {
     }
     if (this.effects.frame(now)) moving = true;
     if (this.controls.update()) moving = true;
+    else if (this.settling && !this.handling && !this.tween) {
+      this.settling = false;
+      if (!this.follow) {   // following, the robot moves the camera: nothing to keep
+        this.kept = this.cameraAt();
+        this.onCamera?.(this.kept);
+      }
+    }
     if (!moving && !this.dirty) return;
     this.dirty = false;
     this.renderer.render(this.scene, this.camera);

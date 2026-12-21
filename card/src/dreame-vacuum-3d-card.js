@@ -9,6 +9,8 @@ const DOMAIN = 'dreame_vacuum_3d';
 // What a robot offers, in the map's messages with the rooms: room edits, the AI, camera frames for a 3D model.
 const FLAGS = ['room_edits', 'ai', 'views'];
 const ZOOM_STEP = 1.4;
+// Where the person left the camera, per robot and per browser: the card shows the map from there when it comes back.
+const cameraKey = (entity) => `dreame-vacuum-3d:camera:${entity}`;
 const REPLAY_SPEED = 20;     // a past cleaning plays this many times faster than the robot went
 const COVERAGE = 5;          // the coverage shows this many past cleanings
 const MAX_ZONES = 10;        // the robot cleans at most this many zones in one task
@@ -578,6 +580,7 @@ class DreameVacuum3DCard extends HTMLElement {
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
       this._view = b.dataset.view;
       this._follow = false;
+      this._keepCamera(null);   // framed again: the card comes back to this view, framed
       this._scene?.setFollow(false);
       this._scene?.setView(this._view);
       this._renderButtons();
@@ -656,8 +659,13 @@ class DreameVacuum3DCard extends HTMLElement {
     s.onRestriction = (kind, shape) => (this._split ? this._splitLine(shape) : this._addRestriction(kind, shape));
     s.onRestrictTap = (at) => { if (!this._split) this._pickRestriction(at); };
     s.onModelError = (err) => this._status(this._t('modelError', { error: err.message }));
+    s.onCamera = (at) => this._keepCamera(at);
     this._configureScene();
     s.setView(this._view, true);
+    if (s.putCamera(this._keptCamera())) {
+      this._view = s.view;
+      this._renderButtons();
+    }
     s.setFollow(!!this._follow);
     if (this._camera?.open) s.setEyeCone(true, this._config.camera?.fov);
     if (this._hass) {
@@ -672,6 +680,24 @@ class DreameVacuum3DCard extends HTMLElement {
       this._camera?.setOnScreen(e.isIntersecting);
     });
     this._io.observe(this._els.viewport);
+  }
+
+  _keptCamera() {
+    const entity = this._config?.entity;
+    try {
+      return entity ? JSON.parse(localStorage.getItem(cameraKey(entity))) : null;
+    } catch {
+      return null;   // no storage (a private window can refuse it), or not ours
+    }
+  }
+
+  _keepCamera(at) {
+    const entity = this._config?.entity;
+    if (!entity) return;
+    try {
+      if (at) localStorage.setItem(cameraKey(entity), JSON.stringify(at));
+      else localStorage.removeItem(cameraKey(entity));
+    } catch { /* no storage: the camera is framed again next time */ }
   }
 
   _unmountScene() {
