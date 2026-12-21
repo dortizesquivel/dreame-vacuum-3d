@@ -1,5 +1,8 @@
 # Tests and linting. The integration itself has no Python requirements: Home Assistant provides everything it imports.
 pytest-homeassistant-custom-component==0.13.375  # pins homeassistant==2026.10.2, pytest and pytest-cov
+# Home Assistant's own constraint (homeassistant/package_constraints.txt), which pip doesn't apply: habluetooth 10
+# dropped util.recover_adapter, which the test plugin patches for every test.
+habluetooth==7.1.2
 hypothesis==6.170.23
 ruff==0.17.6
 mypy==2.4.1
