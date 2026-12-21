@@ -2,6 +2,12 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.5.0 - 2026-12-21
+
+- feat(card): the map comes back where it was left, turned and zoomed (#61) (5ce03b7)
+- fix(ci): pin habluetooth to Home Assistant's version for the tests (#60) (e7e5ba0)
+- feat(valetudo): keep the camera's frames for a 3D model of the house, downloaded with the floor plan (#59) (293975b)
+
 ## v0.4.1 - 2026-12-20
 
 - fix(valetudo): turning the AI on reaches the card at once (#58) (2d1201b)
