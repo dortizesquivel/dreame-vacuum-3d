@@ -229,6 +229,44 @@ test('the 3D, Plan and Follow buttons move the camera', async ({ page }) => {
   expect(c.up).toBeLessThan(0.95);   // tilted, not from straight above
 });
 
+test('the map comes back where the person left it, until 3D or Plan frames it again', async ({ page }) => {
+  await open(page);
+  await modelLoaded(page);
+  const card = page.locator('dreame-vacuum-3d-card');
+  const camera = () => page.evaluate(() => { const s = window.demo.card._scene; return [...s.camera.position.toArray(), ...s.controls.target.toArray()]; });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  await card.locator('[data-view="plan"]').click();
+  await page.waitForTimeout(1200);   // the camera's 800 ms move
+  // A drag across the map turns it, and + zooms in.
+  const box = await page.locator('dreame-vacuum-3d-card canvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 120, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await card.locator('[data-zoom="in"]').click();
+  const key = await page.evaluate(() => `dreame-vacuum-3d:camera:${window.demo.card._config.entity}`);
+  await expect.poll(() => page.evaluate((k) => JSON.parse(localStorage.getItem(k))?.view, key)).toBe('plan');
+  await page.waitForFunction(() => !window.demo.card._scene.settling);   // the drag's glide has stopped, and it is kept
+  const left = await camera();
+  expect(apart(left, await page.evaluate((k) => { const k2 = JSON.parse(localStorage.getItem(k)); return [...k2.pos, ...k2.target]; }, key))).toBeLessThan(0.01);
+  // A narrower card leaves it there.
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.waitForTimeout(500);
+  expect(apart(await camera(), left)).toBeLessThan(0.01);
+  // Back on the page, it is there, in Plan.
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.reload();
+  await page.waitForFunction(() => window.demo?.card?._map?.rooms && window.demo.card._scene?.robot.visible);
+  await modelLoaded(page);
+  expect(apart(await camera(), left)).toBeLessThan(0.01);
+  await expect(card.locator('[data-view="plan"]')).toHaveAttribute('aria-pressed', 'true');
+  // 3D frames the house again, and the card forgets where it was left.
+  await card.locator('[data-view="3d"]').click();
+  await page.waitForTimeout(1200);
+  expect(apart(await camera(), left)).toBeGreaterThan(0.5);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
+});
+
 test('the futuristic style draws the house as a hologram', async ({ page }) => {
   const errors = await open(page, '&style=futuristic');
   await modelLoaded(page);
