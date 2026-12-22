@@ -2,6 +2,13 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.6.0 - 2026-12-22
+
+- feat(card): pin where 3D or Plan shows the map, and hide the rooms' names (#65) (bbc481f)
+- fix(card): a tap on a Valetudo obstacle's tag shows its photo (#64) (3da444c)
+- feat(card): a slider under the views lowers the model's walls (#63) (49cad93)
+- test(views): wait for the map read again after a reload (#62) (d8f8a47)
+
 ## v0.5.0 - 2026-12-21
 
 - feat(card): the map comes back where it was left, turned and zoomed (#61) (5ce03b7)
