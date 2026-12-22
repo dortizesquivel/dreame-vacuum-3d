@@ -2,6 +2,10 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.6.3 - 2026-12-22
+
+- fix(valetudo): take a camera frame every second for the house model (#70) (4794536)
+
 ## v0.6.2 - 2026-12-22
 
 - fix(valetudo): keep camera frames across the map's longer gaps on straight runs (#69) (4df6adb)
