@@ -119,9 +119,11 @@ export class VacuumScene {
     this.controls.minDistance = 0.8;
     this.controls.maxDistance = 80;
     // Don't hijack dashboard scrolling: one finger scrolls the page, the wheel zooms only with Ctrl/⌘.
+    // Full screen (setFull) there is nothing to scroll: both move the map.
     this.controls.touches = { ONE: -1, TWO: TOUCH.DOLLY_ROTATE };
     this.renderer.domElement.style.touchAction = 'pan-y';
-    this._onWheel = (e) => { this.controls.enableZoom = e.ctrlKey || e.metaKey; };
+    this.cardAspect = null;   // full screen: how wide the map is for its height on the card; null on the card
+    this._onWheel = (e) => { this.controls.enableZoom = this.cardAspect != null || e.ctrlKey || e.metaKey; };
     this._onTouch = (e) => { if (e.pointerType === 'touch') this.controls.enableZoom = true; };
     container.addEventListener('wheel', this._onWheel, { capture: true, passive: true });
     container.addEventListener('pointerdown', this._onTouch, { capture: true, passive: true });
@@ -819,6 +821,7 @@ export class VacuumScene {
     this.view = name;
     this.kept = null;
     const home = this.homes[name];
+    this._lens(!!home);
     let pos, center;
     if (home) {
       ({ pos, target: center } = this._place(home));
@@ -936,8 +939,38 @@ export class VacuumScene {
     this.controls.update();
     this.kept = this.cameraAt();
     this.framed = true;
+    this._lens(true);
     this.dirty = true;
     return true;
+  }
+
+  /**
+   * Full screen, or back on the card (null): `cardAspect` is the map's width over its height there. Full screen a finger
+   * turns the map and the wheel zooms, with no page to scroll.
+   */
+  setFull(cardAspect) {
+    this.cardAspect = cardAspect;
+    this.controls.touches.ONE = cardAspect != null ? TOUCH.ROTATE : -1;
+    this._fingers();
+    this._resize();
+  }
+
+  /**
+   * How wide the camera sees from a place the person chose: full screen, at least as much of the house from side to side
+   * as on the card (a phone's screen is narrower for its height), without moving the camera, so its place stays as kept.
+   */
+  _lens(chosen) {
+    const zoom = chosen && this.cardAspect ? Math.min(1, this.camera.aspect / this.cardAspect) : 1;
+    if (zoom === this.camera.zoom) return;
+    this.camera.zoom = zoom;
+    this.camera.updateProjectionMatrix();
+    this.dirty = true;
+  }
+
+  /** What a finger does on the map: scroll the page, unless it draws on the map or there is no page to scroll. */
+  _fingers() {
+    const mine = this.zoneMode || this.restrictMode || this.cardAspect != null;
+    this.renderer.domElement.style.touchAction = mine ? 'none' : 'pan-y';
   }
 
   setFollow(on) {
@@ -1129,7 +1162,7 @@ export class VacuumScene {
   setZoneMode(on) {
     this.zoneMode = on;
     this.controls.enableRotate = !on;
-    this.renderer.domElement.style.touchAction = on ? 'none' : 'pan-y';
+    this._fingers();
     this.renderer.domElement.style.cursor = on ? 'crosshair' : '';
     if (!on) this.setZones([]);
   }
@@ -1138,7 +1171,7 @@ export class VacuumScene {
   setRestrictMode(kind) {
     this.restrictMode = kind;
     this.controls.enableRotate = !kind;
-    this.renderer.domElement.style.touchAction = kind ? 'none' : 'pan-y';
+    this._fingers();
     this.renderer.domElement.style.cursor = kind ? 'crosshair' : '';
     this._showDraft(null);
   }
@@ -1275,6 +1308,7 @@ export class VacuumScene {
     this.camera.updateProjectionMatrix();
     // Following, the camera stays on the robot; where the person left it, it stays there.
     if (this.framed && !this.follow && !this.kept) this.setView(this.view, true);
+    else this._lens(true);
     this.dirty = true;
   }
 
