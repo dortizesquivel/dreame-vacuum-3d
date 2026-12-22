@@ -49,6 +49,7 @@ from .coordinator import ValetudoCoordinator
 from .frames import FrameError, frames, one_frame
 from .history import CLEANING, OVER, ValetudoHistory
 from .live_map import ValetudoLiveMap
+from .stream import PHOTO_ID
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -62,6 +63,23 @@ PET_ZONE = 300  # mm: half the side of the no-go zone around a pet's mess
 KEEP_DAYS = 30  # what was seen, and its pictures, are kept this long
 KEEP_OBSTACLES = 300
 TIMERS_EVERY = timedelta(minutes=30)
+DESCRIBE_TIMEOUT = 120  # s for one obstacle (its photo and the model's answer): a local model loading can take a while
+RETRY_AFTER = (60, 300)  # s before an obstacle that couldn't be described is tried again; then not this run
+
+
+def yes(value: Any, default: bool = False) -> bool:
+    """A yes or no from a model's JSON, which small models sometimes quote ("false") or spell out ("no")."""
+    if value is None:
+        return default
+    if isinstance(value, str):
+        said = value.strip().lower()
+        if said in ("true", "yes", "si", "sí", "1"):
+            return True
+        if said in ("false", "no", "0", ""):
+            return False
+        return default
+    return bool(value)
+
 
 NO_PEOPLE = "Never describe people or what they do; leave anyone in the picture out."
 
@@ -128,6 +146,11 @@ class ValetudoAI:
         self.summaries: dict[int, Record] = {}  # by the cleaning's start
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._queued: set[str] = set()
+        # Each photo being described, so the card's tap waits for it instead of asking again
+        self._describing: dict[str, asyncio.Task[Record | None]] = {}
+        # Photos that couldn't be described: how many times, and when to try again (not on every map: each try
+        # fetches the photo, and the robot allows few of those, which the card's drawer needs too)
+        self._failed: dict[str, tuple[int, float]] = {}
         self._cleaning: float | None = None  # when the cleaning under way started
         self._frames: asyncio.Task[None] | None = None
         self._water_said: set[int | None] = set()  # rooms already warned of water in this cleaning
@@ -213,9 +236,13 @@ class ValetudoAI:
         """A map message: its new photographed obstacles are queued to be described."""
         if not self.task:
             return
+        now = time.monotonic()
         for o in message.get("obstacles") or []:
             photo = o.get("photo")
-            if photo and photo not in self.obstacles and photo not in self._queued:
+            if not photo or photo in self.obstacles or photo in self._queued:
+                continue
+            tries, again = self._failed.get(photo, (0, 0.0))
+            if tries <= len(RETRY_AFTER) and now >= again:
                 self._queued.add(photo)
                 self._queue.put_nowait(photo)
 
@@ -229,18 +256,46 @@ class ValetudoAI:
             finally:
                 self._queued.discard(photo)
 
+    def _gave_up(self, photo: str) -> None:
+        tries = self._failed.get(photo, (0, 0.0))[0] + 1
+        wait = RETRY_AFTER[tries - 1] if tries <= len(RETRY_AFTER) else 0
+        self._failed[photo] = (tries, time.monotonic() + wait)
+
     def _obstacle(self, photo: str) -> dict[str, Any] | None:
         message = self._map.message or {}
         return next((o for o in message.get("obstacles") or [] if o.get("photo") == photo), None)
 
     async def describe_obstacle(self, photo: str) -> Record | None:
-        """What an obstacle the robot photographed is (described once, then kept). Raises AIError, ValetudoError."""
+        """What an obstacle the robot photographed is (described once, then kept). Raises AIError, ValetudoError.
+
+        Only one on the map now, by its photo's id; asked for while it is being described, the same answer.
+        """
         if (known := self.obstacles.get(photo)) is not None:
             return known
+        if not self.task or not PHOTO_ID.match(photo) or (o := self._obstacle(photo)) is None:
+            return None
+        if (pending := self._describing.get(photo)) is None:
+            pending = self._describing[photo] = self._entry.async_create_background_task(
+                self._hass, self._describe(photo, o), f"{DOMAIN} ai obstacle"
+            )
+            pending.add_done_callback(lambda _: self._describing.pop(photo, None))
+        return await asyncio.shield(pending)
+
+    async def _describe(self, photo: str, o: dict[str, Any]) -> Record | None:
+        try:
+            async with asyncio.timeout(DESCRIBE_TIMEOUT):
+                return await self._describe_now(photo, o)
+        except TimeoutError as err:
+            self._gave_up(photo)
+            raise AIError(f"No answer in {DESCRIBE_TIMEOUT} s") from err
+        except AIError, ValetudoError:
+            self._gave_up(photo)
+            raise
+
+    async def _describe_now(self, photo: str, o: dict[str, Any]) -> Record | None:
         if not (task := self.task):
             return None
         image = await self._client.get_bytes(f"{CAP}{PHOTOS}/img/{photo}")
-        o = self._obstacle(photo) or {}
         room = self._map.room_at(o["x"], o["y"]) if "x" in o else None
         answer = await ask(
             self._hass,
@@ -264,9 +319,9 @@ class ValetudoAI:
             "t": now,
             "thing": str(answer.get("thing") or str(o.get("type") or "").replace("_", " ")),
             "description": str(answer.get("description") or ""),
-            "pick_up": bool(answer.get("pick_up")),
-            "pet_waste": bool(answer.get("pet_waste")),
-            "avoid": answer.get("avoid") is not False,
+            "pick_up": yes(answer.get("pick_up")),
+            "pet_waste": yes(answer.get("pet_waste")),
+            "avoid": yes(answer.get("avoid"), default=True),
             "room": room,
             "x": o.get("x"),
             "y": o.get("y"),
@@ -404,9 +459,9 @@ class ValetudoAI:
                     "y": y,
                     "name": str(item["name"]),
                     "where": str(item.get("where") or ""),
-                    "under_furniture": bool(item.get("under_furniture")),
-                    "on_floor": item.get("on_floor") is not False,
-                    "pick_up": bool(item.get("pick_up")),
+                    "under_furniture": yes(item.get("under_furniture")),
+                    "on_floor": yes(item.get("on_floor"), default=True),
+                    "pick_up": yes(item.get("pick_up")),
                     "picture": picture,
                 }
             )

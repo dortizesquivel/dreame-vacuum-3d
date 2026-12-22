@@ -47,10 +47,15 @@ def save_picture(hass: HomeAssistant, entry_id: str, kind: str, image: bytes, wh
     folder.mkdir(parents=True, exist_ok=True)
     stamp = int(when if when is not None else time.time())
     n = 0
-    while (folder / (name := f"{stamp}-{kind}-{n}.jpg")).exists():
-        n += 1
-    (folder / name).write_bytes(image)
-    return name
+    while True:
+        name = f"{stamp}-{kind}-{n}.jpg"
+        try:
+            with (folder / name).open("xb") as file:  # taken by another picture of the same second: the next
+                file.write(image)
+        except FileExistsError:
+            n += 1
+            continue
+        return name
 
 
 def prune_pictures(hass: HomeAssistant, entry_id: str, keep: set[str], days: int = KEEP_DAYS) -> None:

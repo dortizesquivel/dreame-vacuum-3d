@@ -24,7 +24,7 @@ The model answers in Home Assistant's language (English and Spanish are written 
 
 ### Obstacles
 
-Each obstacle the robot photographs is described once, when it appears on the map: what it is, a sentence about it, whether it is something to pick up (a shoe, a sock, a toy, a cable), whether it is a pet's mess, and whether the robot could go over it. The card shows this under the photo when you tap the obstacle's tag; the photo and the answer are kept 30 days (the last 300 obstacles).
+Each obstacle the robot photographs is described once, when it appears on the map: what it is, a sentence about it, whether it is something to pick up (a shoe, a sock, a toy, a cable), whether it is a pet's mess, and whether the robot could go over it. The card shows this under the photo when you tap the obstacle's tag; the photo and the answer are kept 30 days (the last 300 obstacles). If the model can't answer (it is off, still loading, or answers something else), the obstacle is tried again a minute later and five minutes after that, not on every map: each try fetches the photo from the robot, which allows few of those, and the card's drawer needs them too. Each try gets two minutes. A tap on the tag while it is being described waits for that answer.
 
 ### A pet's mess
 
