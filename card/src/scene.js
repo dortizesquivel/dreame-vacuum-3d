@@ -589,7 +589,8 @@ export class VacuumScene {
       el.title = `${el.textContent} · ${o.confidence} %`;
       const tag = new CSS2DObject(el);
       tag.position.set(X, floor + Math.max(0.25, h + 0.15), Z);
-      if (o.code != null) tag.userData.obstacle = o;   // one the robot can be told to ignore
+      // A tap on its tag offers what there is: to have the robot ignore it (the cloud's, with a code), its photo.
+      if (o.code != null || o.photo) tag.userData.obstacle = o;
       this.thingGroup.add(mesh, ring, tag);
     }
     if (fresh.length && grid) {
