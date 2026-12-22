@@ -40,6 +40,7 @@ const ICONS = {   // Material Design Icons
   restrict: 'M12 2C17.5 2 22 6.5 22 12S17.5 22 12 22 2 17.5 2 12 6.5 2 12 2M12 4C10.1 4 8.4 4.6 7.1 5.7L18.3 16.9C19.3 15.5 20 13.8 20 12C20 7.6 16.4 4 12 4M16.9 18.3L5.7 7.1C4.6 8.4 4 10.1 4 12C4 16.4 7.6 20 12 20C13.9 20 15.6 19.4 16.9 18.3Z',
   plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
   minus: 'M19,13H5V11H19V13Z',
+  look: 'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z',
   full: 'M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z',
   unfull: 'M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z',
   download: 'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
@@ -74,7 +75,7 @@ const STRINGS = {
     noMap: 'This version of the integration does not send the map yet.',
     noWebgl: 'This browser cannot draw 3D (WebGL).',
     modelError: 'Could not load the model: {error}',
-    view3d: '3D', plan: 'Plan', follow: 'Follow', download: "Download the robot's floor plan (JSON)",
+    view3d: '3D', plan: 'Plan', follow: 'Follow', look: 'Look closer', download: "Download the robot's floor plan (JSON)",
     downloadFrames: "Download the robot's floor plan and its camera's frames, for a 3D model (zip)",
     clean: 'Clean {room}', cancel: 'Cancel', close: 'Close', started: 'Cleaning {room}', failed: 'Could not start: {error}',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', full: 'Full screen', unfull: 'Leave full screen', walls: 'Wall height',
@@ -118,7 +119,7 @@ const STRINGS = {
     noMap: 'Esta versión de la integración aún no envía el mapa.',
     noWebgl: 'Este navegador no puede dibujar en 3D (WebGL).',
     modelError: 'No se pudo cargar el modelo: {error}',
-    view3d: '3D', plan: 'Plano', follow: 'Seguir', download: 'Descargar el plano del robot (JSON)',
+    view3d: '3D', plan: 'Plano', follow: 'Seguir', look: 'Ver de cerca', download: 'Descargar el plano del robot (JSON)',
     downloadFrames: 'Descargar el plano del robot y las fotos de su cámara, para un modelo 3D (zip)',
     clean: 'Limpiar {room}', cancel: 'Cancelar', close: 'Cerrar', started: 'Limpiando {room}', failed: 'No se pudo empezar: {error}',
     zoomIn: 'Acercar', zoomOut: 'Alejar', full: 'Pantalla completa', unfull: 'Salir de pantalla completa', walls: 'Altura de las paredes',
@@ -366,14 +367,14 @@ const STYLE = `
   .panel .list .ico { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; font-size: 20px; line-height: 1;
     background: var(--dv-surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
   /* Chips: the coverage switch, and the settings an offer will clean with. */
-  .panel button.coverage, .panel button.tune { justify-self: start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  .panel :is(button.coverage, button.tune, button.look) { justify-self: start; display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
     min-height: 36px; padding: 0 14px; font-size: 13px; background: var(--dv-fill); }
-  .panel button.coverage:hover, .panel button.tune:hover { background: var(--dv-fill-hover); }
+  .panel :is(button.coverage, button.tune, button.look):hover { background: var(--dv-fill-hover); }
   .panel button.coverage::before { content: ""; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box;
     border: 2px solid var(--secondary-text-color); }
   .panel button.coverage[aria-pressed="true"] { color: var(--text-primary-color, #fff); background: var(--primary-color); }
   .panel button.coverage[aria-pressed="true"]::before { border-color: currentColor; background: currentColor; box-shadow: inset 0 0 0 2px var(--primary-color); }
-  .panel .tune svg { width: 18px; height: 18px; fill: currentColor; flex: none; color: var(--secondary-text-color); }
+  .panel :is(.tune, .look) svg { width: 18px; height: 18px; fill: currentColor; flex: none; color: var(--secondary-text-color); }
   .panel .tune span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .panel .tune::after { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0 0; border: solid var(--secondary-text-color);
     border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s var(--dv-ease); }
@@ -646,6 +647,7 @@ class DreameVacuum3DCard extends HTMLElement {
           <div class="ai" hidden aria-live="polite"></div>
           <div class="kinds" hidden></div>
           <div class="list" hidden></div>
+          <button type="button" class="look" hidden>${svg('look')}<span></span></button>
           <button type="button" class="tune" hidden><svg viewBox="0 0 24 24"><path d="${ICONS.settings}"></path></svg><span></span></button>
           <div class="opts" hidden></div>
           <button type="button" class="coverage" hidden></button>
@@ -662,7 +664,7 @@ class DreameVacuum3DCard extends HTMLElement {
     const $ = (s) => root.querySelector(s);
     this._els = { card: $('ha-card'), full: $('[data-full-screen]'), title: $('.title'), chip: $('.chip'), viewport: $('.viewport'), status: $('.status'), panel: $('.panel'),
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
-      list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
+      list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'), look: $('.panel .look'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
       camera: $('[data-camera]'), walls: $('[data-walls]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai') };
     this._els.photo.addEventListener('error', () => { this._els.photo.hidden = true; });
@@ -714,6 +716,7 @@ class DreameVacuum3DCard extends HTMLElement {
       if (this._els.station.getAttribute('aria-pressed') === 'true') this._pick(null);
       else this._showStation();
     });
+    this._els.look.addEventListener('click', () => this._lookCloser());
     this._els.tune.addEventListener('click', () => {
       this._els.opts.hidden = !this._els.opts.hidden;
       this._renderSettings();
@@ -766,6 +769,10 @@ class DreameVacuum3DCard extends HTMLElement {
       this._renderButtons();   // the pin: saved here, or to save here
     };
     s.onArrived = () => this._renderButtons();
+    s.onLetGo = () => {   // a hand moved the map: Follow has it again when pressed
+      this._follow = false;
+      this._renderButtons();
+    };
     if (this._full) s.setFull(this._full.aspect);
     this._configureScene();
     this._keptView();
@@ -1808,6 +1815,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._els.coverage.hidden = true;
       this._els.opts.hidden = true;
       this._els.tune.hidden = true;
+      this._els.look.hidden = true;
       this._els.settings.setAttribute('aria-pressed', 'false');
       this._els.station.setAttribute('aria-pressed', 'false');
       this._els.history.setAttribute('aria-pressed', 'false');
@@ -1866,7 +1874,22 @@ class DreameVacuum3DCard extends HTMLElement {
     cancel.textContent = this._t('cancel');
     this._offerSettings();
     this._offerRoomEdits();
-    if (this._picked.length === 1) this._showRoomThings(this._picked[0]);
+    if (this._picked.length === 1) {
+      this._els.look.hidden = !this._scene;
+      this._els.look.lastElementChild.textContent = this._t('look');
+      this._showRoomThings(this._picked[0]);
+    }
+  }
+
+  /** The room picked, up close: the drawer closes, for the map to have its place. */
+  _lookCloser() {
+    const [room] = this._picked ?? [];
+    this._pick(null);
+    if (room == null) return;
+    this._follow = false;
+    this._scene?.setFollow(false);
+    this._scene?.showRoom(room);
+    this._renderButtons();
   }
 
   /** On a robot that can (Valetudo), two rooms picked can be merged, and one split along a line drawn across it. */
@@ -1895,6 +1918,7 @@ class DreameVacuum3DCard extends HTMLElement {
     this._scene?.setRestrictMode('wall');
     msg.textContent = this._t('splitHow', { room: name });
     clean.textContent = this._t('splitHere', { room: name });
+    this._els.look.hidden = true;
     clean.disabled = true;
     second.hidden = true;
     this._els.tune.hidden = true;
@@ -1954,7 +1978,7 @@ class DreameVacuum3DCard extends HTMLElement {
         this._zones = [];
         clean.hidden = true;
         this._els.undo.hidden = true;
-        this._els.tune.hidden = true;
+        this._els.tune.hidden = this._els.look.hidden = true;
         this._els.opts.hidden = true;
       }
     } finally {
