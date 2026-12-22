@@ -12,6 +12,7 @@ import { along, cellRects, robotToModel, roomAt } from './model.js';
 import { cssColor, mix } from './theme.js';
 import { FURNITURE_HEIGHT, NEW_HEIGHT, OBSTACLES, thingLabel, turnOf } from './things.js';
 import { margins } from './margins.js';
+import { markParts } from './parts.js';
 import { Sight, towards, turn } from './sight.js';
 
 // The scene is in the house model's frame (metres, y up). Without a model it is the robot's map in metres:
@@ -104,7 +105,7 @@ const SETTLED = 2500;            // ms in another room before the camera followi
 const TURN_SPEED = 1;            // rad/s it turns at, at most: slowly, for the eye to follow
 const UP = new Vector3(0, 1, 0);
 const NO_TOP = 1e6;              // m: walls at their full height, uncut
-const MIN_WALL = 0.1;            // m: how low the walls can be cut, above the floor (the robot is about this tall)
+const LOWEST = { walls: 0.1, furniture: 0.02 };   // m over the floor each can be cut down to: walls as tall as the robot, furniture gone
 
 export class VacuumScene {
   constructor(container) {
@@ -177,8 +178,10 @@ export class VacuumScene {
     this.modelSig = '';
     this.modelBox = null;
     this.holo = null;
-    this.wallShare = 1;       // how much of the model's height shows, from the floor: 1 is all of it
-    this.cut = new Plane(V(0, -1, 0), NO_TOP);   // the model is cut above it, as setWallHeight says
+    this.shares = { walls: 1, furniture: 1 };   // how much of the model's height each shows, from the floor: 1 is all of it
+    this.cuts = { walls: new Plane(V(0, -1, 0), NO_TOP), furniture: new Plane(V(0, -1, 0), NO_TOP) };   // each is cut above its own, as setHeight says
+    this.parted = false;      // the model tells its walls from its furniture; else all of it is cut as walls
+    this.onParts = null;      // () => void, a model came: `parted` says whether it does
     this.renderer.localClippingEnabled = false;
     this.map = null;
     this.xf = null;
@@ -332,14 +335,17 @@ export class VacuumScene {
       norm.scale.setScalar(model.scale);
       norm.add(root);
       this.modelGroup.add(norm);
-      if (model.style === 'futuristic') this._holoModel(root, model.opacity);
-      else root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => modelMaterial(m, model.opacity, this.cut)); });
+      const meshes = markParts(root);
+      this.parted = meshes.some((o) => o.userData.part === 'furniture');
+      if (model.style === 'futuristic') this._holoModel(meshes, model.opacity);
+      else for (const [m, part] of partMaterials(meshes)) modelMaterial(m, model.opacity, this.cuts[part]);
       this.modelGroup.updateMatrixWorld(true);
       this.modelBox = new Box3().setFromObject(this.modelGroup);
       if (!sameHouse && !this.kept) this.framed = false;   // put back where the person left it while this loaded: it stays
       this._modelChanged();
-      this._cutWalls();   // after the map, which says where the floor is
+      this._cutHouse();   // after the map, which says where the floor is
       this.sight.reset();
+      this.onParts?.();
     }).catch((err) => {
       if (this.modelSig === sig) this.onModelError?.(err);
     });
@@ -825,23 +831,22 @@ export class VacuumScene {
     this.robot.rotation.y = p.h;
   }
 
-  _holoModel(root, opacity) {
-    const u = {
-      color: { value: new Color() }, base: { value: new Color() }, opacity: { value: opacity }, top: { value: NO_TOP },
+  _holoModel(meshes, opacity) {
+    const u = { color: { value: new Color() }, base: { value: new Color() }, opacity: { value: opacity } };
+    const kind = () => {   // the same light, cut at a height of its own
+      const uniforms = { ...u, top: { value: NO_TOP } }, common = { uniforms, transparent: true, depthWrite: false };
+      return { uniforms, surface: new ShaderMaterial({ ...HOLO_SURFACE, ...common, side: FrontSide }), edge: new ShaderMaterial({ ...HOLO_EDGE, ...common }) };
     };
-    const common = { uniforms: u, transparent: true, depthWrite: false };
-    const surface = new ShaderMaterial({ ...HOLO_SURFACE, ...common, side: FrontSide });
-    const edge = new ShaderMaterial({ ...HOLO_EDGE, ...common });
-    const meshes = [];
-    root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    const parts = { walls: kind(), furniture: kind() };
     for (const o of meshes) {
+      const { surface, edge } = parts[o.userData.part];
       [].concat(o.material).forEach(disposeMaterial);
       o.material = surface;
       o.add(new LineSegments(new EdgesGeometry(o.geometry, HOLO_EDGE_ANGLE), edge));
     }
-    this.holo = { uniforms: u, materials: [surface, edge] };
+    this.holo = { uniforms: u, parts, materials: Object.values(parts).flatMap((p) => [p.surface, p.edge]) };
     this._holoTheme();
-    this._cutWalls();
+    this._cutHouse();
   }
 
   _holoTheme() {
@@ -902,27 +907,31 @@ export class VacuumScene {
   }
 
   /**
-   * How tall the model's walls are drawn: `share` of the model's height, from the floor (1 is all of it). Lower, it is
-   * cut level, so the rooms show from the side as from above. Only the model: the robot, the marks and the floor stay.
+   * How tall the model's walls, or its furniture (part), are drawn: `share` of the model's height, from the floor (1 is
+   * all of it). Lower, they are cut level, so the rooms show from the side as from above. Only the model: the robot, the
+   * marks and the floor stay. A model that doesn't tell them apart (`parted`) is all cut as walls.
    */
-  setWallHeight(share) {
-    this.wallShare = Math.min(1, Math.max(0, Number(share) || 0));
-    this._cutWalls();
+  setHeight(part, share) {
+    this.shares[part] = Math.min(1, Math.max(0, Number(share) || 0));
+    this._cutHouse();
     this.sight.reset();
   }
 
-  /** Where the walls are cut now (m, the scene's y), or NO_TOP when they aren't. */
-  _wallTop() {
-    const box = this.modelBox;
-    if (this.wallShare >= 1 || !box || box.isEmpty()) return NO_TOP;
+  /** Where the walls, or the furniture, are cut now (m, the scene's y), or NO_TOP when they aren't. */
+  _top(part) {
+    const box = this.modelBox, share = this.shares[part];
+    if (share >= 1 || !box || box.isEmpty()) return NO_TOP;
     const floor = this.xf?.floor ?? box.min.y;
-    return floor + Math.max(MIN_WALL, (box.max.y - floor) * this.wallShare);
+    return floor + Math.max(LOWEST[part], (box.max.y - floor) * share);
   }
 
-  _cutWalls(top = this._wallTop()) {
-    this.cut.constant = top;
-    this.renderer.localClippingEnabled = top < NO_TOP;
-    if (this.holo) this.holo.uniforms.top.value = top;
+  /** Cut the walls and the furniture where they are to be, or draw them whole. */
+  _cutHouse(whole = false) {
+    for (const [part, plane] of Object.entries(this.cuts)) {
+      plane.constant = whole ? NO_TOP : this._top(part);
+      if (this.holo) this.holo.parts[part].uniforms.top.value = plane.constant;
+    }
+    this.renderer.localClippingEnabled = Object.values(this.cuts).some((p) => p.constant < NO_TOP);
     this.dirty = true;
   }
 
@@ -1068,7 +1077,8 @@ export class VacuumScene {
     if (!this.xf || !this.map?.grid || (this.model && !this.modelBox)) return;
     const { left, top, size } = this.map.grid;
     this.sight[all ? 'finish' : 'step']({
-      scene: this.scene, house: this.model ? this.modelGroup : this.mapGroup, box: this._bounds(), floor: this.xf.floor, top: this._wallTop(),
+      scene: this.scene, house: this.model ? this.modelGroup : this.mapGroup, box: this._bounds(), floor: this.xf.floor,
+      tops: { walls: this._top('walls'), furniture: this._top('furniture') },
       rooms: () => Object.fromEntries(Object.keys(this.map.rooms ?? {}).filter((id) => this.map.cells?.[id]).map((id) => {
         const runs = this.map.cells[id], points = [];
         for (let i = 0; i + 2 < runs.length; i += 3) {
@@ -1208,7 +1218,7 @@ export class VacuumScene {
     const p = this.robot.position, fx = Math.sin(this.robot.rotation.y), fz = Math.cos(this.robot.rotation.y);
     eye.position.set(p.x + fx * ROBOT_R, p.y + height, p.z + fz * ROBOT_R);
     eye.lookAt(eye.position.x + fx, eye.position.y - Math.tan((tilt * Math.PI) / 180), eye.position.z + fz);
-    this._cutWalls(NO_TOP);   // the robot's camera sees the walls whole; the card's view gets them cut again below
+    this._cutHouse(true);   // the robot's camera sees the house whole; the card's view gets them cut again below
 
     if (picture) {
       const hide = [this.robot, this.labelGroup, this.marginGroup].filter((o) => o.visible);   // what a camera would see
@@ -1216,7 +1226,7 @@ export class VacuumScene {
       r.render(this.scene, eye);
       hide.forEach((o) => { o.visible = true; });
       ctx.drawImage(gl, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, out.width, out.height);
-      this._cutWalls();
+      this._cutHouse();
       r.render(this.scene, this.camera);
       return true;
     }
@@ -1244,7 +1254,7 @@ export class VacuumScene {
     ctx.drawImage(gl, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, out.width, out.height);
     ctx.restore();
     // The card's own view back, before the page shows the canvas.
-    this._cutWalls();
+    this._cutHouse();
     r.render(this.scene, this.camera);
     this._eyeNames(ctx, eye, (v) => [(((v.x + 1) / 2) * w - (w - sw) / 2) * (out.width / sw), (((1 - v.y) / 2) * h - (h - sh) / 2) * (out.height / sh)]);
     return true;
@@ -1692,6 +1702,21 @@ function modelMaterial(m, opacity, cut) {
     m.depthWrite = false;
   }
   return m;
+}
+
+/** The meshes' materials as [material, part]: one that walls and furniture share becomes two, each cut at its own height. */
+function partMaterials(meshes) {
+  const own = { walls: new Map(), furniture: new Map() }, first = new Map();
+  for (const o of meshes) {
+    const { part } = o.userData;
+    const of = (m) => {
+      if (!first.has(m)) first.set(m, part);
+      if (!own[part].has(m)) own[part].set(m, first.get(m) === part ? m : m.clone());
+      return own[part].get(m);
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(of) : of(o.material);
+  }
+  return Object.entries(own).flatMap(([part, all]) => [...all.values()].map((m) => [m, part]));
 }
 
 function disposeMaterial(m) {
