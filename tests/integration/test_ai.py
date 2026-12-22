@@ -269,6 +269,12 @@ async def test_obstacles_described_and_asked_for(
     # One the AI can't make out.
     answers["Dreame obstacle"] = "I can't tell"
     aioclient_mock.get(f"{CAP}/ObstacleImagesCapability/img/other", content=JPEG)
+    with_other = vmap()
+    with_other["entities"].append(
+        {"type": "obstacle", "points": [570, 505], "metaData": {"label": "Toy", "id": "other", "image": "/r/1.jpg"}}
+    )
+    await entry.runtime_data.map.update(with_other)
+    await hass.async_block_till_done()
     await client.send_json_auto_id(
         {"type": f"{DOMAIN}/ai/obstacle", "entity_id": "vacuum.dreame_x10", "photo": "other"}
     )
