@@ -1,16 +1,18 @@
 import {
   AdditiveBlending, Box3, BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, EdgesGeometry, Float32BufferAttribute,
   FrontSide, GreaterDepth, Group, HemisphereLight, InstancedMesh, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
-  Object3D, PerspectiveCamera, Plane, Raycaster, RingGeometry, Scene, ShaderMaterial, TOUCH, Vector2, Vector3, WebGLRenderer,
+  Object3D, PerspectiveCamera, Plane, Raycaster, RingGeometry, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { FloorEffects } from './effects.js';
+import { Fingers, middle, pinch } from './fingers.js';
 import { along, cellRects, robotToModel, roomAt } from './model.js';
 import { cssColor, mix } from './theme.js';
 import { FURNITURE_HEIGHT, NEW_HEIGHT, OBSTACLES, thingLabel, turnOf } from './things.js';
 import { margins } from './margins.js';
+import { Sight, towards, turn } from './sight.js';
 
 // The scene is in the house model's frame (metres, y up). Without a model it is the robot's map in metres:
 // x → X, y → -Z. Map coordinates (mm) go through robotToModel.
@@ -97,6 +99,10 @@ const isCamera = (at) => {
   const xyz = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
   return !!at && ['3d', 'plan'].includes(at.view) && xyz(at.pos) && xyz(at.target);
 };
+const FOLLOW = 4.5;              // m from the robot when following it
+const SETTLED = 2500;            // ms in another room before the camera following it turns: not for a doorway it only grazes
+const TURN_SPEED = 1;            // rad/s it turns at, at most: slowly, for the eye to follow
+const UP = new Vector3(0, 1, 0);
 const NO_TOP = 1e6;              // m: walls at their full height, uncut
 const MIN_WALL = 0.1;            // m: how low the walls can be cut, above the floor (the robot is about this tall)
 
@@ -119,17 +125,20 @@ export class VacuumScene {
     this.controls.minDistance = 0.8;
     this.controls.maxDistance = 80;
     // Don't hijack dashboard scrolling: one finger scrolls the page, the wheel zooms only with Ctrl/⌘.
-    // Full screen (setFull) there is nothing to scroll: both move the map.
-    this.controls.touches = { ONE: -1, TWO: TOUCH.DOLLY_ROTATE };
+    // Full screen (setFull) there is nothing to scroll: both move the map. The fingers are ours (this.fingers).
+    this.controls.touches = { ONE: -1, TWO: -1 };
     this.renderer.domElement.style.touchAction = 'pan-y';
     this.cardAspect = null;   // full screen: how wide the map is for its height on the card; null on the card
     this._onWheel = (e) => { this.controls.enableZoom = this.cardAspect != null || e.ctrlKey || e.metaKey; };
-    this._onTouch = (e) => { if (e.pointerType === 'touch') this.controls.enableZoom = true; };
     container.addEventListener('wheel', this._onWheel, { capture: true, passive: true });
-    container.addEventListener('pointerdown', this._onTouch, { capture: true, passive: true });
     // The person moves the camera: once it has stopped (damping glides on after the hand lets go), where it is goes to
     // onCamera. A tap moves nothing, so it keeps nothing.
-    this.controls.addEventListener('change', () => { this.dirty = true; if (this.handling) this.moved = true; });
+    this.controls.addEventListener('change', () => {
+      this.dirty = true;
+      if (!this.handling) return;
+      this.moved = true;
+      if (this.dragged) this._letGo();
+    });
     // A hand on the map while it glides to a view or to the robot: the hand wins, from where the camera is.
     this.controls.addEventListener('start', () => { this.handling = true; this.moved = false; this.tween = null; });
     this.controls.addEventListener('end', () => { this.handling = false; this.settling ||= this.moved; });
@@ -179,6 +188,10 @@ export class VacuumScene {
     this.showLabels = true;
     this.view = '3d';
     this.follow = false;
+    this.turning = null;      // following: the angle the camera is turning to, one of the sight's
+    this.room = { id: null, since: 0, shown: null, looked: 0 };   // following: the room the robot is in, since when, and the one the camera is turned for
+    this.sight = new Sight(this.renderer);
+    this.onLetGo = null;      // () => void, a hand moved the map while following the robot: it no longer follows it
     this.framed = false;
     this.kept = null;         // where the person left the camera: { view, pos, target }; a resize keeps it there
     this.homes = {};          // per view ('3d', 'plan'), where the person wants it to show: { view, pos, target }; else framed
@@ -219,11 +232,13 @@ export class VacuumScene {
     this._down = null;
     this._onDown = (e) => {
       this._down = [e.clientX, e.clientY];
+      this.dragged = false;   // farther than a tap
       if (!this.zoneMode && !this.restrictMode) return;
       this._zoneFrom = this._floorAt(e);
       if (this._zoneFrom) this.renderer.domElement.setPointerCapture(e.pointerId);
     };
     this._onMove = (e) => {
+      if (this._down && Math.hypot(e.clientX - this._down[0], e.clientY - this._down[1]) > 6) this.dragged = true;
       if ((!this.zoneMode && !this.restrictMode) || !this._zoneFrom) return;
       const to = this._floorAt(e);
       if (to && this.restrictMode) this._showDraft(this.restrictMode === 'wall' ? [...this._zoneFrom, ...to] : zoneRect(this._zoneFrom, to));
@@ -242,6 +257,25 @@ export class VacuumScene {
     this.renderer.domElement.addEventListener('pointerdown', this._onDown);
     this.renderer.domElement.addEventListener('pointermove', this._onMove);
     this.renderer.domElement.addEventListener('pointerup', this._onUp);
+    this.fingers = new Fingers(this.renderer.domElement, {
+      one: () => this.cardAspect != null && !this.zoneMode && !this.restrictMode,
+      full: () => this.cardAspect != null,
+      pair: () => {   // not a tap, nor a zone being drawn
+        this._down = this._zoneFrom = null;
+        if (this.restrictMode) this._showDraft(null);
+        else if (this.zoneMode) this.showZone(null);
+      },
+      start: () => {
+        this._still();
+        this.tween = null;
+        this.handling = true;
+        this._letGo();
+        this.around = this._bounds().expandByScalar(1);
+      },
+      move: (from, to, twist) => this._drag(from, to, twist),
+      tilt: (dx, dy) => this._tilt(dx, dy),
+      end: () => { this.handling = this.moved = false; this.settling = true; },
+    });
     // three.js uploads the scene again after a lost context comes back; what was drawn on the GPU is made again here.
     this.renderer.domElement.addEventListener('webglcontextrestored', () => {
       this.effects.restore();
@@ -305,6 +339,7 @@ export class VacuumScene {
       if (!sameHouse && !this.kept) this.framed = false;   // put back where the person left it while this loaded: it stays
       this._modelChanged();
       this._cutWalls();   // after the map, which says where the floor is
+      this.sight.reset();
     }).catch((err) => {
       if (this.modelSig === sig) this.onModelError?.(err);
     });
@@ -328,6 +363,7 @@ export class VacuumScene {
     const dockSig = map.dock.join();
     if (!this.xf || this.xf.dockSig !== dockSig) {
       this.xf = { ...robotToModel(map.dock, this.model), dockSig };
+      this.sight.reset(true);
       this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = this.marginSig = '';
       this._buildStuck();
       // The poses so far are in the old frame, nothing to glide from: _setPose places a robot that doesn't show.
@@ -339,6 +375,7 @@ export class VacuumScene {
     if (sig !== this.mapSig) {
       this.mapSig = sig;
       this._buildMap();
+      this._sizeRooms(map);
     }
     const overlay = `${sig}|${(map.active ?? []).join()}|${this.selected.join()}`;
     if (overlay !== this.overlaySig) {
@@ -363,6 +400,19 @@ export class VacuumScene {
     for (const l of this.labelGroup.children) l.element.dataset.current = String(l.userData.id === map.room);
     if (!this.framed) this.setView(this.view, true);
     this.dirty = true;
+  }
+
+  /** The rooms' best angles are looked for again when one comes, goes or changes much: not each time the robot retouches its map. */
+  _sizeRooms(map) {
+    const sizes = {};
+    for (const id of Object.keys(map.rooms ?? {})) {
+      sizes[id] = 0;
+      for (let i = 2; i < (map.cells?.[id]?.length ?? 0); i += 3) sizes[id] += map.cells[id][i];
+    }
+    const before = this.sizes ?? {}, ids = Object.keys(sizes);
+    if (ids.length === Object.keys(before).length && ids.every((id) => Math.abs(sizes[id] - before[id]) <= 0.1 * before[id])) return;
+    this.sizes = sizes;
+    this.sight.reset(true);
   }
 
   /** Show how much room the robot left around each obstacle it passed near: a ring that far out, and its size. */
@@ -858,6 +908,7 @@ export class VacuumScene {
   setWallHeight(share) {
     this.wallShare = Math.min(1, Math.max(0, Number(share) || 0));
     this._cutWalls();
+    this.sight.reset();
   }
 
   /** Where the walls are cut now (m, the scene's y), or NO_TOP when they aren't. */
@@ -946,11 +997,10 @@ export class VacuumScene {
 
   /**
    * Full screen, or back on the card (null): `cardAspect` is the map's width over its height there. Full screen a finger
-   * turns the map and the wheel zooms, with no page to scroll.
+   * moves the map and the wheel zooms, with no page to scroll.
    */
   setFull(cardAspect) {
     this.cardAspect = cardAspect;
-    this.controls.touches.ONE = cardAspect != null ? TOUCH.ROTATE : -1;
     this._fingers();
     this._resize();
   }
@@ -975,13 +1025,150 @@ export class VacuumScene {
 
   setFollow(on) {
     this.follow = on;
+    this.turning = null;
     if (on && this.robot.visible) {
-      this._still();
-      // Close in on the robot, keeping the current angle.
-      const offset = this.camera.position.clone().sub(this.controls.target).setLength(4.5);
+      // Close in on the robot, from where its room is best seen.
+      const id = this._robotRoom(), now = performance.now();
+      this.room = { id, since: now, shown: id, looked: now };
       const target = this.robot.position.clone();
-      this.tween = { t0: performance.now(), dur: 800, pos: target.clone().add(offset), target, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
+      this._glideTo(target.clone().addScaledVector(this._from(id), FOLLOW), target);
     }
+    this.dirty = true;
+  }
+
+  /** A hand moved the map while the camera followed the robot: the hand has it from here. */
+  _letGo() {
+    if (!this.follow) return;
+    this.follow = false;
+    this.turning = null;
+    this.onLetGo?.();
+  }
+
+  _glideTo(pos, target) {
+    this._still();
+    this.tween = { t0: performance.now(), dur: 800, pos, target, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
+    this.dirty = true;
+  }
+
+  /** The room the robot, as drawn, is in, or null. */
+  _robotRoom() {
+    const { x, z } = this.robot.position;
+    return this.map?.grid && this.xf ? roomAt(this.map, ...this.xf.toMap(x, z)) : null;
+  }
+
+  /** The direction to see room `id` from: in Plan and where it isn't known, the camera's now. */
+  _from(id) {
+    if (this.view !== 'plan' && !this.sight.done && !this.sight.seen[id]) this._look(true);
+    const best = this.view === 'plan' ? null : this.sight.best(id);
+    return best ? towards(best) : this.camera.position.clone().sub(this.controls.target).normalize();
+  }
+
+  /** Look at the house from one angle more, or from all those left now; not while there is no house yet. */
+  _look(all = false) {
+    if (!this.xf || !this.map?.grid || (this.model && !this.modelBox)) return;
+    const { left, top, size } = this.map.grid;
+    this.sight[all ? 'finish' : 'step']({
+      scene: this.scene, house: this.model ? this.modelGroup : this.mapGroup, box: this._bounds(), floor: this.xf.floor, top: this._wallTop(),
+      rooms: () => Object.fromEntries(Object.keys(this.map.rooms ?? {}).filter((id) => this.map.cells?.[id]).map((id) => {
+        const runs = this.map.cells[id], points = [];
+        for (let i = 0; i + 2 < runs.length; i += 3) {
+          for (let k = 0; k < runs[i + 2]; k++) points.push(this.xf.point(left + (runs[i] + k + 0.5) * size, top + (runs[i + 1] + 0.5) * size));
+        }
+        return [id, points];
+      })),
+    });
+  }
+
+  /** Following: once the robot has settled in another room, turn slowly to where that one is best seen from. */
+  _turnWithRoom(now, dt) {
+    const { room, view } = this;
+    if (now - room.looked > 500) {
+      room.looked = now;
+      const id = this._robotRoom();
+      if (id !== room.id) Object.assign(room, { id, since: now });
+      else if (id != null && id !== room.shown && now - room.since > SETTLED && view !== 'plan' && this.sight.seen[id]) {
+        const off = this.camera.position.clone().sub(this.controls.target), r = off.length();
+        const best = this.sight.best(id, { az: Math.atan2(off.x, off.z), el: Math.asin(off.y / r) });
+        room.shown = id;
+        if (best) this.turning = { ...best, speed: 0 };
+      }
+    }
+    if (!this.turning) return false;
+    const off = this.camera.position.clone().sub(this.controls.target), r = off.length();
+    const az = Math.atan2(off.x, off.z), el = Math.asin(off.y / r), to = this.turning;
+    const [da, de] = [turn(az, to.az), to.el - el];
+    const left = Math.hypot(da, de), there = left < 0.01 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    to.speed = Math.min(to.speed + 1.5 * dt, TURN_SPEED, 1.8 * left + 0.02);   // it starts and stops gently
+    const share = there ? 1 : Math.min(1, (to.speed * dt) / left);
+    if (there) this.turning = null;
+    this.camera.position.copy(this.controls.target).addScaledVector(towards({ az: az + da * share, el: el + de * share }), r);
+    return true;
+  }
+
+  /** Show a room up close, whole and from where its floor is best seen (in Plan, from above); false if it isn't on the map. */
+  showRoom(id) {
+    const { map, xf } = this, runs = map?.cells?.[id];
+    if (!runs?.length || !xf) return false;
+    this._resize();   // what closed just before may have left the map more room
+    const { left, top, size } = map.grid, floor = [];
+    for (let i = 0; i + 2 < runs.length; i += 3) {
+      for (const x of [runs[i], runs[i] + runs[i + 2]]) for (const y of [runs[i + 1], runs[i + 1] + 1]) floor.push(xf.point(left + x * size, top + y * size));
+    }
+    const mid = (k) => (Math.min(...floor.map((p) => p[k])) + Math.max(...floor.map((p) => p[k]))) / 2;
+    const target = V(mid(0), xf.floor, mid(1)), dir = this._from(id);
+    // How far, for all its floor, and a metre up from it, to be in the picture with some room around.
+    this._lens(true);
+    const right = UP.clone().cross(dir).normalize(), up = dir.clone().cross(right);
+    const t = (Math.tan((FOV / 2) * Math.PI / 180) / this.camera.zoom) * 0.85;
+    const d = Math.max(2.5, ...floor.flatMap(([x, z]) => [0, 1].map((y) => {
+      const p = V(x, xf.floor + y, z).sub(target);
+      return p.dot(dir) + Math.max(Math.abs(p.dot(right)) / (t * this.camera.aspect), Math.abs(p.dot(up)) / t);
+    })));
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, d * 1.5);
+    this.framed = true;
+    this.kept = this._at(target.clone().addScaledVector(dir, d), target);   // the person's place: a resize leaves it
+    this._glideTo(target.clone().addScaledVector(dir, d), target);
+    this.settling = true;   // and once there it is kept, as if moved there by hand
+    return true;
+  }
+
+  // ---------- fingers ----------
+
+  /** The point of the floor under client px [x, y], or null (the sky, or too far to hold on to). */
+  _groundAt([x, y]) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.camera.updateMatrixWorld();
+    this.raycaster.setFromCamera(new Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), this.camera);
+    const p = this.raycaster.ray.intersectPlane(new Plane(UP.clone(), -(this.xf?.floor ?? 0)), V(0, 0, 0));
+    return p && p.distanceTo(this.camera.position) < 6 * this.camera.position.distanceTo(this.controls.target) ? p : null;
+  }
+
+  /** The floor sticks to the fingers: what was under `from` is under `to` now, nearer or farther and turned by `twist`. */
+  _drag(from, to, twist) {
+    const held = this._groundAt(middle(from));
+    if (!held) return;
+    const { controls } = this, { target } = controls, { position } = this.camera;
+    const d = position.distanceTo(target), k = Math.min(controls.maxDistance, Math.max(controls.minDistance, d * pinch(from, to))) / d;
+    for (const p of [position, target]) p.sub(held).multiplyScalar(k).applyAxisAngle(UP, twist).add(held);
+    controls.update();   // it looks from there now
+    const at = this._groundAt(middle(to));
+    if (at) {
+      const by = held.sub(at).setY(0), next = target.clone().add(by), { min, max } = this.around;
+      if (!this.around.isEmpty()) by.add(next.clone().clamp(min, max).sub(next).setY(0));   // not off, away from the house
+      position.add(by);
+      target.add(by);
+      controls.update();
+    }
+    this.dirty = true;
+  }
+
+  /** Two fingers side by side: across, the house turns; up and down, it is seen from lower or higher. */
+  _tilt(dx, dy) {
+    const { target, maxPolarAngle } = this.controls, off = this.camera.position.clone().sub(target), r = off.length();
+    const k = Math.PI / this.container.clientHeight;
+    const az = Math.atan2(off.x, off.z) - dx * k, down = Math.min(maxPolarAngle, Math.max(1e-4, Math.acos(off.y / r) - dy * k));
+    this.camera.position.copy(target).addScaledVector(towards({ az, el: Math.PI / 2 - down }), r);
+    this.controls.update();
     this.dirty = true;
   }
 
@@ -1282,12 +1469,13 @@ export class VacuumScene {
     this.stop();
     this.ro.disconnect();
     this.container.removeEventListener('wheel', this._onWheel, { capture: true });
-    this.container.removeEventListener('pointerdown', this._onTouch, { capture: true });
     this.renderer.domElement.removeEventListener('pointerdown', this._onDown);
     this.renderer.domElement.removeEventListener('pointermove', this._onMove);
     this.renderer.domElement.removeEventListener('pointerup', this._onUp);
+    this.fingers.dispose();
     this.controls.dispose();
     this.effects.dispose();
+    this.sight.dispose();
     this.scene.traverse((o) => {
       o.geometry?.dispose();
       if (o.material) [].concat(o.material).forEach(disposeMaterial);
@@ -1313,8 +1501,8 @@ export class VacuumScene {
   }
 
   _frame() {
-    const now = performance.now();
-    let moving = false;
+    const now = performance.now(), since = Math.min(0.25, (now - (this.lastFrame ?? now)) / 1000);
+    let moving = this.fingers.step();
     // The next glide starts when the last one ended, not at this frame: on a device drawing few frames, it keeps up.
     while (this.glide && now - this.glide.t0 >= this.glide.dur && this.queue.length) {
       const end = this.glide.t0 + this.glide.dur;
@@ -1357,7 +1545,10 @@ export class VacuumScene {
         this.camera.position.add(delta);
         moving = true;
       }
+      if (this._turnWithRoom(now, since)) moving = true;
     }
+    // The angles to see each room from, one at a time while nobody moves the camera.
+    if (this.framed && !this.tween && !this.handling && this.sight.waiting(now)) this._look();
     const cleaning = this.robot.userData.cleaning;
     const { ring, brushes, mops } = this.robot.userData;
     ring.visible = !!cleaning;

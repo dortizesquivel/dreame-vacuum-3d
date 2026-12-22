@@ -727,6 +727,7 @@ test('a wet floor that is only drying is drawn about once a second, not every fr
   await page.waitForFunction(() => { const s = window.demo.card._scene; return !s.glide && !s.queue.length; });
   // The dust fades out and the camera settles.
   await page.waitForFunction(() => window.demo.card._scene.effects.layers.dust.mesh.material.opacity < 0.006);
+  await page.waitForFunction(() => window.demo.card._scene.sight.done);   // and the rooms' best angles are looked for, once
   await page.waitForTimeout(500);
   const { renders, wet } = await page.evaluate(async () => {
     const s = window.demo.card._scene, render = s.renderer.render.bind(s.renderer);
@@ -853,7 +854,7 @@ test('full screen where the browser has none for a page (an iPhone): the card fi
   const hands = () => page.evaluate(() => {
     const { controls, renderer, _onWheel } = window.demo.card._scene;
     _onWheel({ ctrlKey: false, metaKey: false });
-    return [renderer.domElement.style.touchAction, controls.touches.ONE >= 0, controls.enableZoom];
+    return [renderer.domElement.style.touchAction, window.demo.card._scene.fingers.on.one(), controls.enableZoom];
   });
   expect(await hands()).toEqual(['none', true, true]);
   // Lying down, with the drawer open, the map keeps a low card's height.
@@ -922,6 +923,257 @@ test('full screen holds while the dashboard moves the card, and ends when the ca
   await page.evaluate(() => document.querySelector('#cards').append(window.demo.card));
   await expect(full).toHaveAttribute('aria-label', 'Full screen');
   expect(await covers(page)).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test.describe('fingers', () => {
+  test.use({ hasTouch: true, viewport: { width: 800, height: 600 } });
+
+  /** Real touches: each of `steps` is where the fingers are ([x, y] from the map's middle), then they lift. */
+  async function touch(page, steps) {
+    const box = await page.locator('dreame-vacuum-3d-card .viewport > canvas').boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    const at = (points) => points.map(([x, y], id) => ({ id, x: Math.round(box.x + box.width / 2 + x), y: Math.round(box.y + box.height / 2 + y) }));
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(steps[0]) });
+    for (const points of steps.slice(1)) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(points) });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));   // the card takes it once a frame
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(() => !window.demo.card._scene.settling && !window.demo.card._scene.handling);
+  }
+  /** Fingers going from `from` to `to` in some steps. */
+  const path = (from, to, n = 5) => Array.from({ length: n + 1 }, (_, i) => from.map((p, k) => p.map((v, j) => v + ((to[k][j] - v) * i) / n)));
+  /** The floor under a point from the map's middle, and how the camera looks at the house. */
+  const floor = (page, [x, y]) => page.evaluate(([x, y]) => {
+    const s = window.demo.card._scene, r = s.renderer.domElement.getBoundingClientRect();
+    return s._groundAt([Math.round(r.left + r.width / 2 + x), Math.round(r.top + r.height / 2 + y)]).toArray();
+  }, [x, y]);
+  const camera = (page) => page.evaluate(() => {
+    const s = window.demo.card._scene, off = s.camera.position.clone().sub(s.controls.target), d = off.length();
+    return { d, az: Math.atan2(off.x, off.z), up: off.y / d, target: s.controls.target.toArray(), picked: s.selected.length };
+  });
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+
+  test('full screen the map sticks to the fingers: one moves it, two pinch and turn it, two side by side tilt it', async ({ page }) => {
+    const errors = await open(page, '&house=flat');
+    await page.locator('dreame-vacuum-3d-card [data-full-screen]').tap();
+    await expect.poll(() => page.evaluate(() => window.demo.card._scene.cardAspect > 0)).toBe(true);
+    const start = await camera(page);
+
+    // One finger: what was under it goes with it, and the house keeps its size and its turn.
+    let steps = path([[0, 0]], [[90, 60]]);
+    let held = await floor(page, steps[1][0]);   // from where it is more than a tap
+    await touch(page, steps);
+    expect(apart(await floor(page, [90, 60]), held)).toBeLessThan(0.05);
+    let now = await camera(page);
+    expect(now.d).toBeCloseTo(start.d, 3);
+    expect(now.az).toBeCloseTo(start.az, 3);
+
+    // Pinched open round a point off the middle: that point stays under the fingers, nearer.
+    steps = path([[80, 40], [160, 40]], [[40, 40], [200, 40]]);
+    held = await floor(page, [120, 40]);
+    await touch(page, steps);
+    expect(apart(await floor(page, [120, 40]), held)).toBeLessThan(0.08);
+    expect((await camera(page)).d).toBeLessThan(now.d * 0.8);
+
+    // Turned: the floor goes round with them, the way they go.
+    now = await camera(page);
+    const ring = (deg, r = 100) => [[-r, 0], [r, 0]].map(([x]) => [x * Math.cos((deg * Math.PI) / 180), x * Math.sin((deg * Math.PI) / 180)]);
+    const ends = await floor(page, ring(15)[1]);
+    await touch(page, [0, 5, 10, 15, 20, 25, 30, 35, 40, 45].map((deg) => ring(deg)));
+    expect((await camera(page)).az - now.az).toBeCloseTo((30 * Math.PI) / 180, 0);
+    expect(apart(await floor(page, ring(45)[1]), ends)).toBeLessThan(0.35 * now.d);
+
+    // Side by side, up: seen from lower; across: turned. The house stays where it is.
+    now = await camera(page);
+    await touch(page, path([[-40, 60], [40, 60]], [[-40, -20], [40, -20]]));
+    let after = await camera(page);
+    expect(after.up).toBeLessThan(now.up - 0.05);
+    expect(apart(after.target, now.target)).toBeLessThan(0.01);
+    now = after;
+    await touch(page, path([[-90, 0], [-10, 0]], [[10, 0], [90, 0]]));
+    after = await camera(page);
+    expect(Math.abs(after.az - now.az)).toBeGreaterThan(0.2);
+    expect(after.d).toBeCloseTo(now.d, 3);
+
+    // None of it was a tap, and where they left it is kept.
+    expect(after.picked).toBe(0);
+    expect(await page.evaluate(() => { const s = window.demo.card._scene; return s.isAt(s.kept); })).toBe(true);
+    // However far they fling it, some of the house stays in the middle.
+    for (let i = 0; i < 3; i++) await touch(page, path([[-300, 0]], [[300, 0]], 2));
+    expect(await page.evaluate(() => { const s = window.demo.card._scene; return s._bounds().expandByScalar(1.1).containsPoint(s.controls.target); })).toBe(true);
+    expect(errors).toEqual([]);
+  });
+
+  test('on the card one finger is the page\'s and two move the map; a tap still picks a room', async ({ page }) => {
+    await open(page, '&house=flat');
+    const start = await camera(page);
+    await touch(page, path([[0, 0]], [[90, 0]]));
+    expect(await camera(page)).toEqual(start);
+    const held = await floor(page, [0, 0]);
+    await touch(page, path([[-40, 0], [40, 0]], [[20, 40], [100, 40]]));
+    const now = await camera(page);
+    expect(apart(now.target, start.target)).toBeGreaterThan(0.3);
+    expect(now.az).toBeCloseTo(start.az, 2);
+    expect(now.up).toBeCloseTo(start.up, 2);
+    expect(apart(await floor(page, [60, 40]), held)).toBeLessThan(0.6);
+    expect(now.picked).toBe(0);
+    // Drawing a zone, two fingers move the map and draw nothing; one draws.
+    const card = page.locator('dreame-vacuum-3d-card');
+    await card.locator('[data-zone]').tap();
+    await touch(page, path([[-40, 0], [40, 0]], [[-60, 0], [60, 0]]));
+    expect(await page.evaluate(() => window.demo.card._zones?.length ?? 0)).toBe(0);
+    await touch(page, path([[-60, -40]], [[60, 40]]));
+    expect(await page.evaluate(() => window.demo.card._zones.length)).toBe(1);
+    await card.locator('[data-zone]').tap();
+    await card.locator('.room').first().evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      window.at = [r.x + r.width / 2, r.y + r.height / 2];
+    });
+    const [x, y] = await page.evaluate(() => window.at);
+    await page.touchscreen.tap(x, y);
+    await expect.poll(async () => (await camera(page)).picked).toBe(1);
+  });
+});
+
+/** How the camera looks at the house: turned, how high, how far, and where. */
+const looks = (page) => page.evaluate(() => {
+  const s = window.demo.card._scene, off = s.camera.position.clone().sub(s.controls.target), d = off.length();
+  return { az: Math.atan2(off.x, off.z), el: Math.asin(off.y / d), d, target: s.controls.target.toArray(), follow: s.follow, done: s.sight.done };
+});
+
+test('what each angle sees of a room\'s floor is what the furniture and walls leave in sight', async ({ page }) => {
+  await open(page);
+  await modelLoaded(page);
+  await expect.poll(async () => (await looks(page)).done, { timeout: 60_000 }).toBe(true);   // looked for on its own
+  const { agree, total, best, mean } = await page.evaluate(async () => {
+    const s = window.demo.card._scene, rc = s.raycaster, V = s.camera.position.constructor;
+    const [id, points] = Object.entries(s.sight.points)[0], seen = s.sight.seen[id];
+    // The same, one straight line at a time: from the robot's top towards the camera, past what faces it.
+    const some = points.filter((_, i) => i % 6 === 0), share = [];
+    for (let k = 0; k < 8; k++) {
+      const az = (k * Math.PI) / 4, el = (50 * Math.PI) / 180, to = new V(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+      let n = 0;
+      for (const [x, z] of some) {
+        const p = new V(x, s.xf.floor + 0.09, z), from = p.clone().addScaledVector(to, 12);
+        rc.set(from, to.clone().negate());
+        rc.far = 11.92;
+        if (!rc.intersectObject(s.modelGroup, true).length) n += 1;
+      }
+      share.push(n / some.length);
+      await new Promise((r) => setTimeout(r));
+    }
+    rc.far = Infinity;
+    const off = share.map((v, k) => Math.abs(v - seen[k]));
+    return { agree: off.filter((d) => d < 0.12).length, total: off.length, best: Math.max(...seen), mean: seen.reduce((a, b) => a + b) / seen.length };
+  });
+  expect(agree).toBe(total);
+  expect(best).toBeGreaterThan(mean);   // so there is something to choose
+  // The robot retouching its map doesn't make it look again; a room that changes for real does, and till then it knows what it knew.
+  const again = await page.evaluate(() => {
+    const { card } = window.demo, s = card._scene, map = structuredClone(card._map), id = Object.keys(map.rooms)[0];
+    const change = (f) => { f(map); s.setMap(structuredClone(map)); return [s.sight.done, !!s.sight.best(id)]; };
+    return [change((m) => { m.cells[id][2] -= 1; }), change((m) => { m.cells[id].length = 3 * Math.floor(m.cells[id].length / 6); })];
+  });
+  expect(again).toEqual([[true, true], [false, true]]);
+});
+
+test('Follow sees the robot from its room\'s best side, turns once it settles in another, and lets go to a hand', async ({ page }) => {
+  const errors = await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), follow = card.locator('[data-follow]');
+  // Put in the rooms, each seen well from one side only.
+  const rooms = await page.evaluate(() => {
+    const { card } = window.demo, s = card._scene;
+    s._look(true);   // all the angles
+    const ids = Object.keys(card._map.rooms).slice(0, 2);
+    ids.forEach((id, i) => { s.sight.seen[id] = s.sight.seen[id].map((_, k) => (k === [2, 6][i] ? 1 : 0.2)); });
+    window.put = (id) => {
+      const { grid, cells } = card._map, runs = cells[id], i = 3 * Math.floor(runs.length / 6);   // on its floor, half-way in
+      const [x, z] = s.xf.point(grid.left + (runs[i] + runs[i + 2] / 2) * grid.size, grid.top + (runs[i + 1] + 0.5) * grid.size);
+      s.queue = []; s.glide = null;
+      s._placeRobot({ x, z, h: 0 });
+      return s._robotRoom();
+    };
+    return ids.map((id) => [Number(id), window.put(id)]);
+  });
+  for (const [id, at] of rooms) expect(at).toBe(id);
+  await page.evaluate((id) => window.put(id), rooms[0][0]);
+  await follow.click();
+  await expect.poll(async () => (await looks(page)).az).toBeCloseTo(Math.PI / 2, 1);
+  await expect.poll(async () => (await looks(page)).d).toBeCloseTo(4.5, 1);
+  // Only passing by the other room, it stays; settled there, it turns.
+  await page.evaluate((id) => window.put(id), rooms[1][0]);
+  await page.waitForTimeout(1000);
+  expect((await looks(page)).az).toBeCloseTo(Math.PI / 2, 1);
+  await expect.poll(async () => (await looks(page)).az, { timeout: 40_000 }).toBeCloseTo(-Math.PI / 2, 1);
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  // + and − keep following; a drag is the person's, until Follow is pressed again.
+  await card.locator('[data-zoom="in"]').click();
+  expect((await looks(page)).follow).toBe(true);
+  const box = await card.locator('.viewport > canvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  expect((await looks(page)).follow).toBe(false);
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await looks(page)).az).toBeCloseTo(-Math.PI / 2, 1);
+  // From Plan, from above.
+  await card.locator('[data-view="plan"]').click();
+  await page.waitForFunction(() => !window.demo.card._scene.tween);
+  await follow.click();
+  await page.waitForFunction(() => !window.demo.card._scene.tween);
+  expect((await looks(page)).el).toBeGreaterThan(1.5);
+  expect(errors).toEqual([]);
+});
+
+test('Look closer: the room picked fills the map, whole, on the card and full screen', async ({ page }) => {
+  const errors = await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), look = card.locator('.panel .look');
+  /** Of the room's floor, how far its corners are from the middle: 1 is the edge of the map. */
+  const reach = (id) => page.evaluate((id) => {
+    const s = window.demo.card._scene, { grid, cells } = s.map, runs = cells[id], V = s.camera.position.constructor;
+    s.camera.updateMatrixWorld();
+    let far = 0;
+    for (let i = 0; i + 2 < runs.length; i += 3) {
+      for (const x of [runs[i], runs[i] + runs[i + 2]]) {
+        const [X, Z] = s.xf.point(grid.left + x * grid.size, grid.top + runs[i + 1] * grid.size), p = new V(X, s.xf.floor, Z).project(s.camera);
+        far = Math.max(far, Math.abs(p.x), Math.abs(p.y));
+      }
+    }
+    return far;
+  }, id);
+  const settled = () => page.waitForFunction(() => { const s = window.demo.card._scene; return !s.tween && !s.settling; });
+  const [a, b] = await page.evaluate(() => Object.keys(window.demo.card._map.rooms));
+  await page.evaluate((id) => window.demo.card._pick(id), a);
+  await expect(look).toBeVisible();
+  await expect(look).toHaveText('Look closer');
+  await page.evaluate((id) => window.demo.card._pick(id), b);
+  await expect(look).toBeHidden();   // two rooms: which?
+  await page.evaluate((id) => window.demo.card._pick(id), b);
+  await look.click();
+  await expect(card.locator('.panel')).toBeHidden();
+  await settled();
+  expect(await reach(a)).toBeLessThan(1);
+  expect(await reach(a)).toBeGreaterThan(0.4);
+  expect(await page.evaluate(() => window.demo.card._scene.kept?.view)).toBe('3d');
+  // Full screen, the other one; from Plan it stays seen from above.
+  await card.locator('[data-full-screen]').click();
+  await card.locator('[data-view="plan"]').click();
+  await settled();
+  await page.evaluate((id) => window.demo.card._pick(id), b);
+  await look.click();
+  await settled();
+  expect(await reach(b)).toBeLessThan(1);
+  expect(await reach(b)).toBeGreaterThan(0.4);
+  expect((await looks(page)).el).toBeGreaterThan(1.5);
+  // 3D frames the whole house again.
+  await card.locator('[data-view="3d"]').click();
+  await settled();
+  expect(await page.evaluate(() => window.demo.card._scene.kept)).toBe(null);
   expect(errors).toEqual([]);
 });
 
