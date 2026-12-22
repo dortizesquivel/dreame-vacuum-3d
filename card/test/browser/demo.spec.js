@@ -308,6 +308,58 @@ test('the slider under the views lowers the model\'s walls, and the card keeps i
   expect(holo[0]).toBeLessThan(100);
 });
 
+test('the pin saves where 3D shows the map, and the names of the rooms can be hidden', async ({ page }) => {
+  const errors = await open(page);
+  const card = page.locator('dreame-vacuum-3d-card');
+  const pin = card.locator('[data-pin]'), names = card.locator('[data-labels]');
+  const at = () => page.evaluate(() => window.demo.card._scene.cameraAt());
+  const framed = await at();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await expect(pin).toHaveAttribute('aria-label', 'Show 3D like this');
+  // Turned and zoomed, then pinned: that is where 3D shows the map now.
+  await page.evaluate(() => { const s = window.demo.card._scene; s.zoom(1.5); s.camera.position.x += 3; s.controls.update(); s.settling = true; });
+  await expect.poll(async () => (await at()).pos[0]).not.toBeCloseTo(framed.pos[0], 1);
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect(pin).toHaveAttribute('aria-label', '3D frames the whole house again');
+  const pinned = await at();
+  // Moved away: no longer there; 3D goes back to it.
+  await page.evaluate(() => { const s = window.demo.card._scene; s.camera.position.z += 4; s.controls.update(); s.settling = true; });
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await card.locator('[data-view="3d"]').click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect((await at()).pos[0]).toBeCloseTo(pinned.pos[0], 2);
+  // Plan still frames the whole house.
+  await card.locator('[data-view="plan"]').click();
+  await expect(pin).toHaveAttribute('aria-label', 'Show Plan like this');
+  // The next time, as pinned: 3D included.
+  await card.locator('[data-view="3d"]').click();
+  await page.reload();
+  await page.waitForFunction(() => window.demo?.card?._map?.rooms && window.demo.card._scene?.robot.visible);
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect((await at()).pos[2]).toBeCloseTo(pinned.pos[2], 2);
+  // Pressed there again: 3D frames the house again.
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await card.locator('[data-view="3d"]').click();
+  await expect.poll(async () => (await at()).pos[1]).toBeCloseTo(framed.pos[1], 1);
+
+  // The rooms' names: on as the config says, off with the button, and that browser remembers.
+  await expect(names).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.locator('.room').first()).toBeVisible();
+  await names.click();
+  await expect(names).toHaveAttribute('aria-pressed', 'false');
+  await expect(names).toHaveAttribute('aria-label', 'Show the rooms\' names');
+  await expect(card.locator('.room').first()).toBeHidden();
+  await page.reload();
+  await page.waitForFunction(() => window.demo?.card?._map?.rooms && window.demo.card._scene?.robot.visible);
+  await expect(names).toHaveAttribute('aria-pressed', 'false');
+  await expect(card.locator('.room').first()).toBeHidden();
+  await names.click();
+  await expect(card.locator('.room').first()).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('without a model there is no walls slider', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, model: undefined }); });

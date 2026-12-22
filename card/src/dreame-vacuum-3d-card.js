@@ -13,6 +13,10 @@ const ZOOM_STEP = 1.4;
 const cameraKey = (entity) => `dreame-vacuum-3d:camera:${entity}`;
 // How tall the model's walls are drawn (%), per robot and per browser, as the slider under the views left it.
 const wallsKey = (entity) => `dreame-vacuum-3d:walls:${entity}`;
+// Where 3D and Plan show the map, as saved with the pin: { '3d': { view, pos, target }, plan: … }; without one, framed.
+const homesKey = (entity) => `dreame-vacuum-3d:homes:${entity}`;
+// Whether the rooms' names show, as the button left them; without it, as the card's `labels` says.
+const labelsKey = (entity) => `dreame-vacuum-3d:labels:${entity}`;
 const REPLAY_SPEED = 20;     // a past cleaning plays this many times faster than the robot went
 const COVERAGE = 5;          // the coverage shows this many past cleanings
 const MAX_ZONES = 10;        // the robot cleans at most this many zones in one task
@@ -37,6 +41,8 @@ const ICONS = {   // Material Design Icons
   plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
   minus: 'M19,13H5V11H19V13Z',
   download: 'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
+  pin: 'M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12M8.8,14L10,12.8V4H14V12.8L15.2,14H8.8Z',
+  label: 'M16,17H5V7H16L19.55,12M17.63,5.84C17.27,5.33 16.67,5 16,5H5A2,2 0 0,0 3,7V17A2,2 0 0,0 5,19H16C16.67,19 17.27,18.66 17.63,18.15L22,12L17.63,5.84Z',
   history: 'M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3',
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"></path></svg>`;
@@ -69,7 +75,8 @@ const STRINGS = {
     view3d: '3D', plan: 'Plan', follow: 'Follow', download: "Download the robot's floor plan (JSON)",
     downloadFrames: "Download the robot's floor plan and its camera's frames, for a 3D model (zip)",
     clean: 'Clean {room}', cancel: 'Cancel', close: 'Close', started: 'Cleaning {room}', failed: 'Could not start: {error}',
-    zoomIn: 'Zoom in', zoomOut: 'Zoom out', walls: 'Wall height', missing: 'Not on the map: {rooms}',
+    zoomIn: 'Zoom in', zoomOut: 'Zoom out', walls: 'Wall height',
+    pin: 'Show {view} like this', unpin: '{view} frames the whole house again', labelsOn: 'Show the rooms\' names', labelsOff: 'Hide the rooms\' names', missing: 'Not on the map: {rooms}',
     start: 'Start', pause: 'Pause', dock: 'Back to the dock', commandFailed: 'The robot did not take it: {error}',
     zone: 'Draw zones to clean', drawZone: 'Drag on the floor to draw a zone; draw more to clean them all', zoneSize: 'Zone of {w} × {h} m',
     cleanZone: 'Clean the zone', theZone: 'the zone', zones: '{n} zones: {sizes}', cleanZones: 'Clean {n} zones', theZones: '{n} zones',
@@ -112,7 +119,8 @@ const STRINGS = {
     view3d: '3D', plan: 'Plano', follow: 'Seguir', download: 'Descargar el plano del robot (JSON)',
     downloadFrames: 'Descargar el plano del robot y las fotos de su cámara, para un modelo 3D (zip)',
     clean: 'Limpiar {room}', cancel: 'Cancelar', close: 'Cerrar', started: 'Limpiando {room}', failed: 'No se pudo empezar: {error}',
-    zoomIn: 'Acercar', zoomOut: 'Alejar', walls: 'Altura de las paredes', missing: 'No están en el mapa: {rooms}',
+    zoomIn: 'Acercar', zoomOut: 'Alejar', walls: 'Altura de las paredes',
+    pin: 'Que {view} se vea así', unpin: 'Que {view} vuelva a mostrar toda la casa', labelsOn: 'Mostrar los nombres de los cuartos', labelsOff: 'Ocultar los nombres de los cuartos', missing: 'No están en el mapa: {rooms}',
     start: 'Empezar', pause: 'Pausar', dock: 'Volver a la base', commandFailed: 'El robot no lo aceptó: {error}',
     zone: 'Dibujar zonas para limpiar', drawZone: 'Arrastra sobre el suelo para dibujar una zona; dibuja más para limpiarlas todas', zoneSize: 'Zona de {w} × {h} m',
     cleanZone: 'Limpiar la zona', theZone: 'la zona', zones: '{n} zonas: {sizes}', cleanZones: 'Limpiar {n} zonas', theZones: '{n} zonas',
@@ -236,6 +244,8 @@ const STYLE = `
   .zoom { bottom: 10px; left: 10px; }
   .zoom button { padding: 0; width: 36px; color: var(--secondary-text-color); }
   .zoom button:hover { color: var(--primary-text-color); }
+  /* The pin and the names: on, coloured, and their tip still says what a press does. */
+  .zoom button[aria-pressed="true"] { color: var(--primary-color); background: none; }
   /* What a tool is for, beside it: for a mouse over it or the keyboard on it. */
   .tools button::after, .zoom button::after { content: attr(aria-label); position: absolute; top: 50%; z-index: 1; width: max-content;
     max-width: 200px; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left;
@@ -244,6 +254,7 @@ const STYLE = `
   .tools button::after { left: calc(100% + 12px); }
   .zoom button::after { top: auto; bottom: calc(100% + 12px); left: 0; transform: none; }
   .seg button[aria-pressed="true"]::after { display: none; }   /* its drawer says it now */
+  .zoom button[aria-pressed]::after { display: block; }
   .tools button:focus-visible::after, .zoom button:focus-visible::after { opacity: 1; visibility: visible; }
   @media (hover: hover) { .tools button:hover::after, .zoom button:hover::after { opacity: 1; visibility: visible; } }
 
@@ -544,6 +555,8 @@ class DreameVacuum3DCard extends HTMLElement {
           <div class="seg zoom">
             <button type="button" data-zoom="in">${svg('plus')}</button>
             <button type="button" data-zoom="out">${svg('minus')}</button>
+            <button type="button" data-pin aria-pressed="false">${svg('pin')}</button>
+            <button type="button" data-labels aria-pressed="true">${svg('label')}</button>
             <button type="button" data-download>${svg('download')}</button>
           </div>
           <div class="seg tools">
@@ -592,6 +605,12 @@ class DreameVacuum3DCard extends HTMLElement {
       this._scene?.setView(this._view);
       this._renderButtons();
     }));
+    root.querySelector('[data-pin]').addEventListener('click', () => this._pinView());
+    root.querySelector('[data-labels]').addEventListener('click', () => {
+      this._keep(labelsKey, !this._labels());
+      this._scene?.setLabels(this._labels());
+      this._renderButtons();
+    });
     root.querySelector('[data-follow]').addEventListener('click', () => {
       this._follow = !this._follow;
       this._scene?.setFollow(this._follow);
@@ -671,7 +690,12 @@ class DreameVacuum3DCard extends HTMLElement {
     s.onRestriction = (kind, shape) => (this._split ? this._splitLine(shape) : this._addRestriction(kind, shape));
     s.onRestrictTap = (at) => { if (!this._split) this._pickRestriction(at); };
     s.onModelError = (err) => this._status(this._t('modelError', { error: err.message }));
-    s.onCamera = (at) => this._keepCamera(at);
+    s.onCamera = (at) => {
+      this._keepCamera(at);
+      this._renderButtons();   // the pin: saved here, or to save here
+    };
+    s.onArrived = () => this._renderButtons();
+    s.setHomes(this._kept(homesKey));
     this._configureScene();
     s.setView(this._view, true);
     s.setWallHeight(this._walls() / 100);
@@ -721,6 +745,24 @@ class DreameVacuum3DCard extends HTMLElement {
 
   _keepCamera(at) {
     this._keep(cameraKey, at);
+  }
+
+  /** Whether the rooms' names show: as the button left them in this browser, else as the config says. */
+  _labels() {
+    const kept = this._kept(labelsKey);
+    return typeof kept === 'boolean' ? kept : !!this._config?.labels;
+  }
+
+  /** Where the camera is now, where the view shows from now on; pressed again there, the view frames the house again. */
+  _pinView() {
+    const s = this._scene;
+    if (!s || this._follow) return;
+    const homes = { ...this._kept(homesKey) }, here = s.cameraAt();
+    if (s.isAt(homes[here.view])) delete homes[here.view];
+    else homes[here.view] = here;
+    this._keep(homesKey, Object.keys(homes).length ? homes : null);
+    s.setHomes(homes);
+    this._renderButtons();
   }
 
   /** How tall the walls are drawn, in % of the model's height, as the slider was left: 100 at first. */
@@ -776,7 +818,7 @@ class DreameVacuum3DCard extends HTMLElement {
   _configureScene() {
     const s = this._scene, c = this._config;
     if (!s) return;
-    s.setLabels(c.labels);
+    s.setLabels(this._labels());
     s.setLanguage(this._lang());
     s.setDryTime(c.dryTime);
     s.setEffects(c.effects);
@@ -798,6 +840,15 @@ class DreameVacuum3DCard extends HTMLElement {
     r.querySelector('[data-follow]').textContent = this._t('follow');
     r.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(!this._follow && b.dataset.view === this._view)));
     r.querySelector('[data-follow]').setAttribute('aria-pressed', String(!!this._follow));
+    // The pin: pressed where the view's saved place is; its tip says what a press does there.
+    const pin = r.querySelector('[data-pin]'), s = this._scene, view = this._t(s?.view === 'plan' ? 'plan' : 'view3d');
+    const pinned = !!s && !this._follow && s.isAt(s.homes[s.view]);
+    pin.setAttribute('aria-pressed', String(pinned));
+    pin.setAttribute('aria-label', this._t(pinned ? 'unpin' : 'pin', { view }));
+    pin.disabled = !!this._follow;
+    const names = r.querySelector('[data-labels]'), shown = this._labels();
+    names.setAttribute('aria-pressed', String(shown));
+    names.setAttribute('aria-label', this._t(shown ? 'labelsOff' : 'labelsOn'));
     r.querySelector('[data-zoom="in"]').setAttribute('aria-label', this._t('zoomIn'));
     r.querySelector('[data-zoom="out"]').setAttribute('aria-label', this._t('zoomOut'));
     r.querySelector('[data-walls]').setAttribute('aria-label', this._t('walls'));
