@@ -2,6 +2,10 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.6.2 - 2026-12-22
+
+- fix(valetudo): keep camera frames across the map's longer gaps on straight runs (#69) (4df6adb)
+
 ## v0.6.1 - 2026-12-22
 
 - fix(card): 3D and Plan stop the glide a swipe left, and the pin keeps Plan's turn (#68) (8bdf449)
