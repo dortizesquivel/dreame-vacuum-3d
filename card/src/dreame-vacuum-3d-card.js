@@ -1428,7 +1428,10 @@ class DreameVacuum3DCard extends HTMLElement {
     }
   }
 
-  /** A tap on an obstacle the robot found: have it go over it from now on, or avoid it again. */
+  /**
+   * A tap on an obstacle the robot found: its photo, and what the AI makes of it; and with the cloud (obstacles with a
+   * code), to have the robot go over it from now on, or avoid it again. Valetudo can't be told to.
+   */
   _offerObstacle(o) {
     this._pick(null);
     const { panel, msg, clean, cancel } = this._els;
@@ -1440,7 +1443,7 @@ class DreameVacuum3DCard extends HTMLElement {
     const gap = margins([o], this._map?.path).get(o);
     if (gap != null) msg.textContent += `. ${this._t('passedAt', { cm: Math.round(gap / 10) })}`;
     cancel.textContent = this._t('close');
-    clean.hidden = false;
+    clean.hidden = o.code == null;
     clean.textContent = this._t(o.ignored ? 'avoid' : 'ignore');
     this._obstacle = o;
     if (o.photo) {
