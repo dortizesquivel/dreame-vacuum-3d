@@ -128,7 +128,8 @@ export class VacuumScene {
     // The person moves the camera: once it has stopped (damping glides on after the hand lets go), where it is goes to
     // onCamera. A tap moves nothing, so it keeps nothing.
     this.controls.addEventListener('change', () => { this.dirty = true; if (this.handling) this.moved = true; });
-    this.controls.addEventListener('start', () => { this.handling = true; this.moved = false; });
+    // A hand on the map while it glides to a view or to the robot: the hand wins, from where the camera is.
+    this.controls.addEventListener('start', () => { this.handling = true; this.moved = false; this.tween = null; });
     this.controls.addEventListener('end', () => { this.handling = false; this.settling ||= this.moved; });
 
     this.scene.add(new HemisphereLight(0xffffff, 0x8a8f99, 2.0));
@@ -814,13 +815,13 @@ export class VacuumScene {
    * that view (setHomes), else the whole house framed.
    */
   setView(name, instant = false) {
+    this._still();
     this.view = name;
     this.kept = null;
     const home = this.homes[name];
     let pos, center;
     if (home) {
-      pos = V(0, 0, 0).fromArray(home.pos);
-      center = V(0, 0, 0).fromArray(home.target);
+      ({ pos, target: center } = this._place(home));
       this.controls.maxDistance = Math.max(this.controls.maxDistance, pos.distanceTo(center) * 1.5);
     } else {
       const box = this._bounds();
@@ -873,8 +874,41 @@ export class VacuumScene {
 
   /** Where the camera is, as onCamera gives it and putCamera takes it back. */
   cameraAt() {
+    return this._at(this.camera.position, this.controls.target);
+  }
+
+  /** Where the camera will rest: the end of the glide under way, if one is; else where it is. */
+  restingAt() {
+    return this.tween ? this._at(this.tween.pos, this.tween.target) : this.cameraAt();
+  }
+
+  /**
+   * A camera place, to the millimetre, with its turn (`az`, radians, as OrbitControls measures it): looking straight
+   * down, the turn is all in a sideways offset too small for millimetres to keep.
+   */
+  _at(pos, target) {
     const r = (v) => v.toArray().map((n) => Math.round(n * 1000) / 1000);
-    return { view: this.view, pos: r(this.camera.position), target: r(this.controls.target) };
+    const az = Math.round(Math.atan2(pos.x - target.x, pos.z - target.z) * 1e4) / 1e4;
+    return { view: this.view, pos: r(pos), target: r(target), az };
+  }
+
+  /** The camera's position and target for a place (cameraAt's), turned as it was if it says so. */
+  _place(at) {
+    const pos = V(0, 0, 0).fromArray(at.pos), target = V(0, 0, 0).fromArray(at.target);
+    if (Number.isFinite(at.az)) {
+      const off = pos.clone().sub(target), side = Math.max(Math.hypot(off.x, off.z), off.length() * 1e-4);
+      off.x = side * Math.sin(at.az);
+      off.z = side * Math.cos(at.az);
+      pos.copy(target).add(off);
+    }
+    return { pos, target };
+  }
+
+  /** The glide a hand left on the map stops: a view or a place chosen now stays where it is put. */
+  _still() {
+    this.controls._sphericalDelta?.set(0, 0, 0);
+    this.controls._panOffset?.set(0, 0, 0);
+    this.settling = false;   // and what it was gliding to isn't kept
   }
 
   /** Where each view shows when chosen ({ '3d': cameraAt's, 'plan': … }): a view without one frames the house. */
@@ -882,20 +916,22 @@ export class VacuumScene {
     this.homes = Object.fromEntries(Object.entries(homes ?? {}).filter(([view, at]) => isCamera(at) && at.view === view));
   }
 
-  /** Whether the camera is where `at` (cameraAt's) put it, give or take a centimetre. */
-  isAt(at) {
-    const now = this.cameraAt();
+  /** Whether the camera is (or `now` is) where `at` (cameraAt's) put it, give or take a centimetre and a turn. */
+  isAt(at, now = this.cameraAt()) {
     const near = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 0.01);
-    return isCamera(at) && at.view === now.view && near(at.pos, now.pos) && near(at.target, now.target);
+    const turn = Math.abs(Math.atan2(Math.sin((at?.az ?? now.az) - now.az), Math.cos((at?.az ?? now.az) - now.az)));
+    return isCamera(at) && at.view === now.view && near(at.pos, now.pos) && near(at.target, now.target) && turn < 0.01;
   }
 
   /** Put the camera back where the person left it (cameraAt's), instead of framing the house; false if it isn't one. */
   putCamera(at) {
     if (!isCamera(at)) return false;
+    this._still();
     this.view = at.view;
     this.tween = null;
-    this.camera.position.fromArray(at.pos);
-    this.controls.target.fromArray(at.target);
+    const { pos, target } = this._place(at);
+    this.camera.position.copy(pos);
+    this.controls.target.copy(target);
     this.controls.maxDistance = Math.max(this.controls.maxDistance, this.camera.position.distanceTo(this.controls.target) * 1.5);
     this.controls.update();
     this.kept = this.cameraAt();
@@ -907,6 +943,7 @@ export class VacuumScene {
   setFollow(on) {
     this.follow = on;
     if (on && this.robot.visible) {
+      this._still();
       // Close in on the robot, keeping the current angle.
       const offset = this.camera.position.clone().sub(this.controls.target).setLength(4.5);
       const target = this.robot.position.clone();
@@ -1038,6 +1075,7 @@ export class VacuumScene {
   }
 
   zoom(factor) {
+    this.tween = null;   // from where it is now, not lost to the glide
     const offset = this.camera.position.clone().sub(this.controls.target);
     const d = Math.min(this.controls.maxDistance, Math.max(this.controls.minDistance, offset.length() / factor));
     this.camera.position.copy(this.controls.target).add(offset.setLength(d));
