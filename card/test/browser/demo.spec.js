@@ -1323,6 +1323,31 @@ test('an obstacle\'s photo: a tap on its tag shows the picture the robot took, a
   expect(colours.seen).toBeGreaterThan(20);
   await card.locator('.panel .cancel').click();
   await expect(photo).toBeHidden();
+  // On Valetudo the robot can't be told to ignore one: a tap on its tag shows its photo, without that offer.
+  await page.evaluate(() => {
+    const { sim, send } = window.demo;
+    sim.found.forEach((t) => { t.code = null; });   // as Valetudo sends them
+    send();
+  });
+  const tagAgain = card.locator('.thing', { hasText: name }).first();
+  await expect(tagAgain).toBeVisible();
+  const again = await tagAgain.boundingBox();
+  await page.mouse.click(again.x + again.width / 2, again.y + again.height / 2);
+  await expect(photo).toBeVisible();
+  await expect(photo).toHaveAttribute('alt', `The robot's photo of the ${name}`);
+  await expect(card.locator('.panel .clean')).toBeHidden();
+  await card.locator('.panel .cancel').click();
+  // Each obstacle shows its own photo.
+  const two = await page.evaluate(async () => {
+    const { card } = window.demo, srcs = [];
+    for (const o of card._map.obstacles.slice(0, 2)) {
+      card._offerObstacle(o);
+      await new Promise((r) => setTimeout(r, 300));
+      srcs.push(card.shadowRoot.querySelector('.panel .photo').getAttribute('src'));
+    }
+    return srcs;
+  });
+  expect(two[0]).not.toEqual(two[1]);
   // An obstacle with no photo: the drawer without one.
   await page.evaluate(() => { const { card } = window.demo; card._offerObstacle({ ...card._map.obstacles[0], photo: null }); });
   await expect(card.locator('.panel .msg')).toBeVisible();
