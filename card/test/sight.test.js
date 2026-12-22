@@ -42,7 +42,7 @@ function house(depth = 255) {
   };
   const scene = new Scene(), group = new Group(), lamp = new Group();
   scene.add(group, lamp);
-  const what = { scene, house: group, box: new Box3(new Vector3(-2, 0, -2), new Vector3(2, 2, 2)), floor: 0, top: 1e6, rooms: () => ({ 1: [[0, 0], [1, 1]] }) };
+  const what = { scene, house: group, box: new Box3(new Vector3(-2, 0, -2), new Vector3(2, 2, 2)), floor: 0, tops: { walls: 1e6, furniture: 1e6 }, rooms: () => ({ 1: [[0, 0], [1, 1]] }) };
   return { sight: new Sight(renderer), what, px, lamp };
 }
 
@@ -55,13 +55,13 @@ test('it looks from each angle once, and knows the rooms when all are in; needed
   await first;
   assert.equal(sight.best('1'), null);
   sight.finish(what);
-  assert.equal(px.drawn, ANGLES.length);
+  assert.equal(px.drawn, 2 * ANGLES.length);   // the walls, then the furniture
   assert.deepEqual(sight.seen, { 1: ANGLES.map(() => 1) });
   assert.equal(sight.best('1'), ANGLES[0]);
   assert.equal(sight.best('2'), null);
   assert.equal(lamp.visible, true);   // hidden only while it looked
   await sight.step(what);
-  assert.equal(px.drawn, ANGLES.length);
+  assert.equal(px.drawn, 2 * ANGLES.length);
   sight.dispose();
 });
 

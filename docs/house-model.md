@@ -55,8 +55,10 @@ one line per iteration. Keep everything on my computer: don't upload the photos 
    open doors. Fill texels no photo sees with a push-pull inpaint or the surface's median colour. Photo textures carry
    their own light: make those materials unlit (KHR_materials_unlit). Don't upscale beyond about twice the photos'
    resolution.
-7. Export. One GLB with three.js GLTFExporter: JPEG textures, under 16 MB. Name each room's group after its room. Load
-   it back with GLTFLoader and check the mesh count, the house's size against the floor plan, and that the dock point
+7. Export. One GLB with three.js GLTFExporter: JPEG textures, under 16 MB. Name each room's group after its room, and
+   within it start the names of the walls, and of what is set in them, with wall, ceiling, door, window, curtain, blind
+   or skirting (wall_north, door_kitchen): the card lowers those apart from the furniture, so don't merge them with it.
+   Load it back with GLTFLoader and check the mesh count, the house's size against the floor plan, and that the dock point
    sits on the floor next to a wall.
 8. Report. The rooms built from photos and the ones left flat, each room's RMS, what the photos don't cover, and the
    card's config. The dock in the model is [dock.x / 1000, 0, -dock.y / 1000] and its heading in degrees is

@@ -84,8 +84,8 @@ export class Sight {
 
   /**
    * Look from the next angle, without waiting for the picture: it is counted when it comes. house: { scene: what is drawn,
-   * of which only `house` counts; box: around it; rooms: () → { id: [[X, Z], …] } floor points; floor: its height; top:
-   * where the walls are cut }.
+   * of which only `house` counts; box: around it; rooms: () → { id: [[X, Z], …] } floor points; floor: its height;
+   * tops: where its walls and its furniture are cut }.
    */
   async step(house) {
     if (this.done || house.box.isEmpty()) return;
@@ -151,32 +151,40 @@ export class Sight {
   }
 
   /** The house's depths from the camera, as bytes (later: a promise of them): what can be seen through hides nothing. */
-  _draw({ scene, house, top }, camera, later) {
+  _draw({ scene, house, tops }, camera, later) {
     const { renderer } = this;
     this.target ??= new WebGLRenderTarget(SIZE, SIZE);
-    this.material.uniforms.top.value = top;
-    const hidden = [];
-    const hide = (o) => { if (o.visible) { o.visible = false; hidden.push(o); } };
-    for (const o of scene.children) if (o !== house) hide(o);
+    // Out of the picture: all but the house, for a while. Of it, by layers: a mesh can have others under it that stay.
+    const hidden = scene.children.filter((o) => o !== house && o.visible), layers = [];
+    for (const o of hidden) o.visible = false;
     house.traverse((o) => {
-      if (o.material && [].concat(o.material).every((m) => m.transparent)) hide(o);
-      else if (!o.isMesh && o.isLine) hide(o);
+      if (!o.material) return;
+      layers.push([o, o.layers.mask]);
+      const solid = o.isMesh && ![].concat(o.material).every((m) => m.transparent);
+      o.layers.set(!solid ? 31 : o.userData.part === 'furniture' ? 2 : 1);
     });
-    const before = [renderer.getRenderTarget(), renderer.getClearColor(new Color()), renderer.getClearAlpha(), scene.overrideMaterial];
+    const before = [renderer.getRenderTarget(), renderer.getClearColor(new Color()), renderer.getClearAlpha(), scene.overrideMaterial, renderer.autoClear];
     const px = new Uint8Array(4 * SIZE * SIZE);
     try {
       scene.overrideMaterial = this.material;
       renderer.setClearColor(0xffffff, 1);   // nothing there: as far as can be
       renderer.setRenderTarget(this.target);
       renderer.clear();
-      renderer.render(scene, camera);
+      renderer.autoClear = false;   // the furniture over the walls, each cut at its own height
+      for (const [layer, top] of [[1, tops.walls], [2, tops.furniture]]) {
+        camera.layers.set(layer);
+        this.material.uniforms.top.value = top;
+        renderer.render(scene, camera);
+      }
       if (later) return renderer.readRenderTargetPixelsAsync(this.target, 0, 0, SIZE, SIZE, px);
       renderer.readRenderTargetPixels(this.target, 0, 0, SIZE, SIZE, px);
     } finally {
       scene.overrideMaterial = before[3];
       renderer.setRenderTarget(before[0]);
       renderer.setClearColor(before[1], before[2]);
+      renderer.autoClear = before[4];
       for (const o of hidden) o.visible = true;
+      for (const [o, mask] of layers) o.layers.mask = mask;
     }
     return px;
   }

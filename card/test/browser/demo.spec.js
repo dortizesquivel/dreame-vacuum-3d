@@ -270,12 +270,12 @@ test('the map comes back where the person left it, until 3D or Plan frames it ag
 test('the slider under the views lowers the model\'s walls, and the card keeps it there', async ({ page }) => {
   await open(page);
   await modelLoaded(page);
-  const slider = page.locator('dreame-vacuum-3d-card [data-walls]');
+  const slider = page.locator('dreame-vacuum-3d-card [data-height="walls"]');
   await expect(slider).toBeVisible();
   await expect(slider).toHaveValue('100');
   const cut = () => page.evaluate(() => {
     const s = window.demo.card._scene, box = s.modelBox;
-    return { on: s.renderer.localClippingEnabled, top: s.cut.constant, floor: s.xf.floor, height: box.max.y - s.xf.floor };
+    return { on: s.renderer.localClippingEnabled, top: s.cuts.walls.constant, floor: s.xf.floor, height: box.max.y - s.xf.floor };
   });
   expect((await cut()).on).toBe(false);   // whole walls: nothing cut
   await slider.fill('30');
@@ -303,9 +303,50 @@ test('the slider under the views lowers the model\'s walls, and the card keeps i
   await slider.fill('50');
   await page.locator('#futuristic').click();
   await page.waitForFunction(() => window.demo.card._scene.holo);
-  const holo = await page.evaluate(() => { const s = window.demo.card._scene; return [s.holo.uniforms.top.value, s.cut.constant]; });
+  const holo = await page.evaluate(() => { const s = window.demo.card._scene; return [s.holo.parts.walls.uniforms.top.value, s.cuts.walls.constant]; });
   expect(holo[0]).toBeCloseTo(holo[1], 6);
   expect(holo[0]).toBeLessThan(100);
+});
+
+test('the walls and the furniture are lowered each with its slider, and each stays as it was left', async ({ page }) => {
+  const errors = await open(page, '&house=flat');
+  await modelLoaded(page);
+  const card = page.locator('dreame-vacuum-3d-card'), walls = card.locator('[data-height="walls"]'), furniture = card.locator('[data-height="furniture"]');
+  await expect(furniture).toBeVisible();
+  await expect(furniture).toHaveAttribute('aria-label', 'Furniture height');
+  /** How far over the floor each is cut, m. */
+  const tall = () => page.evaluate(() => {
+    const s = window.demo.card._scene, floor = s.xf.floor, out = {};
+    s.modelGroup.traverse((o) => { if (o.isMesh && ['walls', 'furniture'].includes(o.name)) out[o.name] = o.material.clippingPlanes[0].constant - floor; });
+    return out;
+  });
+  await walls.fill('20');
+  let now = await tall();
+  expect(now.walls).toBeCloseTo(0.2, 2);
+  expect(now.furniture).toBeGreaterThan(100);   // whole
+  await furniture.fill('50');
+  now = await tall();
+  expect(now.walls).toBeCloseTo(0.2, 2);
+  expect(now.furniture).toBeCloseTo(0.5, 2);
+  // Low walls hide no floor any more, and the furniture does as long as it stands: the best angles follow both.
+  const seen = () => page.evaluate(() => { const s = window.demo.card._scene; s._look(true); return Math.min(...Object.values(s.sight.seen).flat()); });
+  await furniture.fill('100');
+  const some = await seen();
+  await furniture.fill('0');
+  expect((await tall()).furniture).toBeCloseTo(0.02, 3);   // gone
+  expect(await seen()).toBeGreaterThan(some + 0.05);
+  // As they were left, on the next visit; a hologram too.
+  await page.reload();
+  await page.waitForFunction(() => window.demo?.card?._map?.rooms && window.demo.card._scene?.robot.visible);
+  await modelLoaded(page);
+  await expect(walls).toHaveValue('20');
+  await expect(furniture).toHaveValue('0');
+  await page.locator('#futuristic').click();
+  await page.waitForFunction(() => window.demo.card._scene.holo);
+  const holo = await page.evaluate(() => { const s = window.demo.card._scene, { parts } = s.holo; return [parts.walls, parts.furniture].map((p) => p.uniforms.top.value - s.xf.floor); });
+  expect(holo[0]).toBeCloseTo(0.2, 2);
+  expect(holo[1]).toBeCloseTo(0.02, 3);
+  expect(errors).toEqual([]);
 });
 
 test('the pin saves where 3D shows the map, and the names of the rooms can be hidden', async ({ page }) => {
@@ -421,21 +462,20 @@ test('3D and Plan stop a glide the hand left, and keep what the person chose: th
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
 
   // Another robot in the card: what this browser keeps for that one (here, nothing), not this one's.
-  await card.locator('[data-walls]').evaluate((el) => { el.hidden = false; });
-  await page.evaluate(() => window.demo.card._scene.setWallHeight(0.3));
+  await page.evaluate(() => { const s = window.demo.card._scene; s.setHeight('walls', 0.3); s.setHeight('furniture', 0.6); });
   await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, entity: 'vacuum.another' }); });
   const other = await page.evaluate(() => {
     const s = window.demo.card._scene;
-    return { walls: s.wallShare, homes: Object.keys(s.homes), slider: window.demo.card._els.walls.value };
+    return { heights: s.shares, homes: Object.keys(s.homes), slider: window.demo.card._els.walls.value };
   });
-  expect(other).toEqual({ walls: 1, homes: [], slider: '100' });
+  expect(other).toEqual({ heights: { walls: 1, furniture: 1 }, homes: [], slider: '100' });
   expect(errors).toEqual([]);
 });
 
-test('without a model there is no walls slider', async ({ page }) => {
+test('without a model there are no height sliders', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, model: undefined }); });
-  await expect(page.locator('dreame-vacuum-3d-card [data-walls]')).toBeHidden();
+  await expect(page.locator('dreame-vacuum-3d-card .heights')).toBeHidden();
 });
 
 test('the futuristic style draws the house as a hologram', async ({ page }) => {
@@ -447,8 +487,8 @@ test('the futuristic style draws the house as a hologram', async ({ page }) => {
     return { holo: !!s.holo, kinds: [...kinds] };
   });
   expect(holo).toEqual({ holo: true, kinds: ['ShaderMaterial'] });
-  // No scan wave sweeps across it any more: only its colours, its opacity and where the walls slider cuts it.
-  expect(await page.evaluate(() => Object.keys(window.demo.card._scene.holo.uniforms).sort())).toEqual(['base', 'color', 'opacity', 'top']);
+  // No scan wave sweeps across it any more: only its colours, its opacity and where the sliders cut it.
+  expect(await page.evaluate(() => Object.keys(window.demo.card._scene.holo.parts.walls.uniforms).sort())).toEqual(['base', 'color', 'opacity', 'top']);
   expect(errors).toEqual([]);
 });
 
@@ -861,7 +901,7 @@ test('full screen where the browser has none for a page (an iPhone): the card fi
   await page.setViewportSize({ width: 844, height: 390 });
   await card.locator('[data-settings]').click();
   await card.locator('.panel').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  const view = await card.locator('.viewport').boundingBox(), walls = await card.locator('.walls').boundingBox();
+  const view = await card.locator('.viewport').boundingBox(), walls = await card.locator('.heights').boundingBox();
   expect(view.height).toBeGreaterThanOrEqual(200);
   expect(walls.y + walls.height).toBeLessThanOrEqual(view.y + view.height);
   const panel = await card.locator('.panel').boundingBox();
