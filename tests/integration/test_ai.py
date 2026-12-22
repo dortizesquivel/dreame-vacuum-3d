@@ -248,7 +248,7 @@ async def test_obstacles_described_and_asked_for(
     record = ai.obstacles[PHOTO]
     assert (record["thing"], record["pick_up"], record["pet_waste"], record["room"]) == ("Zapatillas", True, False, 2)
     task, prompt, images = answers["asked"][0]
-    assert task == "Dreame obstacle" and images == [JPEG] and '"Shoes"' in prompt and 'in the room "2"' in prompt
+    assert task == "Dreame obstacle" and images == [JPEG] and '"shoes"' in prompt and 'in the room "2"' in prompt
     assert Path(tmp_path, DOMAIN, entry.entry_id, record["picture"]).read_bytes() == JPEG  # noqa: ASYNC240
 
     # Described once: the next map's same obstacle isn't asked about again.

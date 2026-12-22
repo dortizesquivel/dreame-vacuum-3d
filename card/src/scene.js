@@ -606,7 +606,7 @@ export class VacuumScene {
       el.dataset.warn = String(!!kind.warn);
       el.dataset.ignored = String(!!o.ignored);
       el.textContent = thingLabel(o.type, this.lang);
-      el.title = `${el.textContent} · ${o.confidence} %`;
+      el.title = Number.isFinite(o.confidence) ? `${el.textContent} · ${o.confidence} %` : el.textContent;
       const tag = new CSS2DObject(el);
       tag.position.set(X, floor + Math.max(0.25, h + 0.15), Z);
       // A tap on its tag offers what there is: to have the robot ignore it (the cloud's, with a code), its photo.
