@@ -160,6 +160,7 @@ async def test_a_cleaning_keeps_frames_where_they_were_taken(
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert len(entry.runtime_data.views.views) == 1
+    await _until(lambda: entry.runtime_data.map.message)  # the map is read again in the background
     assert entry.runtime_data.map.message["views"] == views.stamp
 
     # A frame whose file went is left out.
@@ -175,7 +176,7 @@ async def test_a_cleaning_keeps_frames_where_they_were_taken(
     views = entry.runtime_data.views
     assert views.views == {}
     assert not [n for n in pictures_module.pictures(hass, entry.entry_id) if "-view-" in n]
-    assert "views" not in entry.runtime_data.map.message
+    await _until(lambda: entry.runtime_data.map.message and "views" not in entry.runtime_data.map.message)
     assert (await client.get(HOUSE)).status == 404
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
