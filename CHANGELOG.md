@@ -2,6 +2,12 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.6.1 - 2026-12-22
+
+- fix(card): 3D and Plan stop the glide a swipe left, and the pin keeps Plan's turn (#68) (8bdf449)
+- fix(valetudo): describe each obstacle once, even when the model fails (#67) (24bc177)
+- fix(valetudo): name what the camera saw by the card's names (#66) (d62bc13)
+
 ## v0.6.0 - 2026-12-22
 
 - feat(card): pin where 3D or Plan shows the map, and hide the rooms' names (#65) (bbc481f)
