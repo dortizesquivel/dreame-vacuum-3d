@@ -2,6 +2,11 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.8.0 - 2026-12-22
+
+- feat(card): the model's walls and its furniture are lowered each with its own slider (#74) (92ac4a9)
+- feat(card): Follow and Look closer pick the best angle, and the map sticks to the fingers (#73) (b926593)
+
 ## v0.7.0 - 2026-12-22
 
 - feat(card): a full-screen button puts the card over the whole screen (#72) (6b83589)
