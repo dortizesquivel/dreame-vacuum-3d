@@ -267,6 +267,53 @@ test('the map comes back where the person left it, until 3D or Plan frames it ag
   expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
 });
 
+test('the slider under the views lowers the model\'s walls, and the card keeps it there', async ({ page }) => {
+  await open(page);
+  await modelLoaded(page);
+  const slider = page.locator('dreame-vacuum-3d-card [data-walls]');
+  await expect(slider).toBeVisible();
+  await expect(slider).toHaveValue('100');
+  const cut = () => page.evaluate(() => {
+    const s = window.demo.card._scene, box = s.modelBox;
+    return { on: s.renderer.localClippingEnabled, top: s.cut.constant, floor: s.xf.floor, height: box.max.y - s.xf.floor };
+  });
+  expect((await cut()).on).toBe(false);   // whole walls: nothing cut
+  await slider.fill('30');
+  const low = await cut();
+  expect(low.on).toBe(true);
+  expect(low.top - low.floor).toBeCloseTo(low.height * 0.3, 3);
+  // The robot's camera still sees whole walls, and the card's view is cut again after it.
+  await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 320; c.height = 240; window.demo.card._scene.drawEye(c.getContext('2d')); });
+  expect((await cut()).top).toBeCloseTo(low.top, 6);
+  // Back on the page: as it was left.
+  await page.reload();
+  await page.waitForFunction(() => window.demo?.card?._map?.rooms && window.demo.card._scene?.robot.visible);
+  await modelLoaded(page);
+  await expect(slider).toHaveValue('30');
+  await expect.poll(async () => (await cut()).on).toBe(true);
+  // At the bottom the walls stay a little above the floor; at the top they are whole, and the card forgets it.
+  await slider.fill('0');
+  const lowest = await cut();
+  expect(lowest.top - lowest.floor).toBeCloseTo(0.1, 3);
+  await slider.fill('100');
+  expect((await cut()).on).toBe(false);
+  const kept = await page.evaluate(() => localStorage.getItem(`dreame-vacuum-3d:walls:${window.demo.card._config.entity}`));
+  expect(kept).toBeNull();
+  // The hologram is cut the same way.
+  await slider.fill('50');
+  await page.locator('#futuristic').click();
+  await page.waitForFunction(() => window.demo.card._scene.holo);
+  const holo = await page.evaluate(() => { const s = window.demo.card._scene; return [s.holo.uniforms.top.value, s.cut.constant]; });
+  expect(holo[0]).toBeCloseTo(holo[1], 6);
+  expect(holo[0]).toBeLessThan(100);
+});
+
+test('without a model there is no walls slider', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, model: undefined }); });
+  await expect(page.locator('dreame-vacuum-3d-card [data-walls]')).toBeHidden();
+});
+
 test('the futuristic style draws the house as a hologram', async ({ page }) => {
   const errors = await open(page, '&style=futuristic');
   await modelLoaded(page);
@@ -276,8 +323,8 @@ test('the futuristic style draws the house as a hologram', async ({ page }) => {
     return { holo: !!s.holo, kinds: [...kinds] };
   });
   expect(holo).toEqual({ holo: true, kinds: ['ShaderMaterial'] });
-  // No scan wave sweeps across it any more.
-  expect(await page.evaluate(() => Object.keys(window.demo.card._scene.holo.uniforms).sort())).toEqual(['base', 'color', 'opacity']);
+  // No scan wave sweeps across it any more: only its colours, its opacity and where the walls slider cuts it.
+  expect(await page.evaluate(() => Object.keys(window.demo.card._scene.holo.uniforms).sort())).toEqual(['base', 'color', 'opacity', 'top']);
   expect(errors).toEqual([]);
 });
 

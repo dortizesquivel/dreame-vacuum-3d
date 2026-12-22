@@ -56,9 +56,10 @@ const HOLO_SURFACE = {
   vertexShader: HOLO_VERTEX,
   fragmentShader: `
     uniform vec3 color, base;
-    uniform float opacity;
+    uniform float opacity, top;
     varying vec3 vW, vN;
     void main() {
+      if (vW.y > top) discard;
       float rim = pow(1.0 - abs(dot(normalize(vN), normalize(cameraPosition - vW))), 2.0);
       float a = 0.06 + 0.34 * rim;
       vec3 c = mix(base, color, 0.3 + 0.7 * rim);
@@ -74,18 +75,25 @@ const HOLO_SURFACE = {
 };
 const HOLO_EDGE = {
   vertexShader: `
+    varying float vY;
     void main() {
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      vec4 w = modelMatrix * vec4(position, 1.0);
+      vY = w.y;
+      gl_Position = projectionMatrix * viewMatrix * w;
     }`,
   fragmentShader: `
     uniform vec3 color;
-    uniform float opacity;
+    uniform float opacity, top;
+    varying float vY;
     void main() {
+      if (vY > top) discard;
       gl_FragColor = vec4(color, 0.5 * opacity);
       #include <colorspace_fragment>
     }`,
 };
 const HOLO_EDGE_ANGLE = 28;
+const NO_TOP = 1e6;              // m: walls at their full height, uncut
+const MIN_WALL = 0.1;            // m: how low the walls can be cut, above the floor (the robot is about this tall)
 
 export class VacuumScene {
   constructor(container) {
@@ -152,6 +160,9 @@ export class VacuumScene {
     this.modelSig = '';
     this.modelBox = null;
     this.holo = null;
+    this.wallShare = 1;       // how much of the model's height shows, from the floor: 1 is all of it
+    this.cut = new Plane(V(0, -1, 0), NO_TOP);   // the model is cut above it, as setWallHeight says
+    this.renderer.localClippingEnabled = false;
     this.map = null;
     this.xf = null;
     this.mapSig = '';
@@ -278,11 +289,12 @@ export class VacuumScene {
       norm.add(root);
       this.modelGroup.add(norm);
       if (model.style === 'futuristic') this._holoModel(root, model.opacity);
-      else root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => modelMaterial(m, model.opacity)); });
+      else root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => modelMaterial(m, model.opacity, this.cut)); });
       this.modelGroup.updateMatrixWorld(true);
       this.modelBox = new Box3().setFromObject(this.modelGroup);
       if (!sameHouse && !this.kept) this.framed = false;   // put back where the person left it while this loaded: it stays
       this._modelChanged();
+      this._cutWalls();   // after the map, which says where the floor is
     }).catch((err) => {
       if (this.modelSig === sig) this.onModelError?.(err);
     });
@@ -755,7 +767,7 @@ export class VacuumScene {
 
   _holoModel(root, opacity) {
     const u = {
-      color: { value: new Color() }, base: { value: new Color() }, opacity: { value: opacity },
+      color: { value: new Color() }, base: { value: new Color() }, opacity: { value: opacity }, top: { value: NO_TOP },
     };
     const common = { uniforms: u, transparent: true, depthWrite: false };
     const surface = new ShaderMaterial({ ...HOLO_SURFACE, ...common, side: FrontSide });
@@ -769,6 +781,7 @@ export class VacuumScene {
     }
     this.holo = { uniforms: u, materials: [surface, edge] };
     this._holoTheme();
+    this._cutWalls();
   }
 
   _holoTheme() {
@@ -812,6 +825,30 @@ export class VacuumScene {
     } else {
       this.tween = { t0: performance.now(), dur: 800, pos, target: center, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
     }
+    this.dirty = true;
+  }
+
+  /**
+   * How tall the model's walls are drawn: `share` of the model's height, from the floor (1 is all of it). Lower, it is
+   * cut level, so the rooms show from the side as from above. Only the model: the robot, the marks and the floor stay.
+   */
+  setWallHeight(share) {
+    this.wallShare = Math.min(1, Math.max(0, Number(share) || 0));
+    this._cutWalls();
+  }
+
+  /** Where the walls are cut now (m, the scene's y), or NO_TOP when they aren't. */
+  _wallTop() {
+    const box = this.modelBox;
+    if (this.wallShare >= 1 || !box || box.isEmpty()) return NO_TOP;
+    const floor = this.xf?.floor ?? box.min.y;
+    return floor + Math.max(MIN_WALL, (box.max.y - floor) * this.wallShare);
+  }
+
+  _cutWalls(top = this._wallTop()) {
+    this.cut.constant = top;
+    this.renderer.localClippingEnabled = top < NO_TOP;
+    if (this.holo) this.holo.uniforms.top.value = top;
     this.dirty = true;
   }
 
@@ -884,6 +921,7 @@ export class VacuumScene {
     const p = this.robot.position, fx = Math.sin(this.robot.rotation.y), fz = Math.cos(this.robot.rotation.y);
     eye.position.set(p.x + fx * ROBOT_R, p.y + height, p.z + fz * ROBOT_R);
     eye.lookAt(eye.position.x + fx, eye.position.y - Math.tan((tilt * Math.PI) / 180), eye.position.z + fz);
+    this._cutWalls(NO_TOP);   // the robot's camera sees the walls whole; the card's view gets them cut again below
 
     if (picture) {
       const hide = [this.robot, this.labelGroup, this.marginGroup].filter((o) => o.visible);   // what a camera would see
@@ -891,6 +929,7 @@ export class VacuumScene {
       r.render(this.scene, eye);
       hide.forEach((o) => { o.visible = true; });
       ctx.drawImage(gl, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, out.width, out.height);
+      this._cutWalls();
       r.render(this.scene, this.camera);
       return true;
     }
@@ -918,6 +957,7 @@ export class VacuumScene {
     ctx.drawImage(gl, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, out.width, out.height);
     ctx.restore();
     // The card's own view back, before the page shows the canvas.
+    this._cutWalls();
     r.render(this.scene, this.camera);
     this._eyeNames(ctx, eye, (v) => [(((v.x + 1) / 2) * w - (w - sw) / 2) * (out.width / sw), (((1 - v.y) / 2) * h - (h - sh) / 2) * (out.height / sh)]);
     return true;
@@ -1347,8 +1387,9 @@ function loadModel(url) {
 
 // Materials stay as the file has them. Single-sided, so walls whose inside faces away from the camera vanish and the
 // house reads like a doll's house.
-function modelMaterial(m, opacity) {
+function modelMaterial(m, opacity, cut) {
   m.side = FrontSide;
+  m.clippingPlanes = [cut];
   if (opacity < 1) {
     m.transparent = true;
     m.opacity *= opacity;

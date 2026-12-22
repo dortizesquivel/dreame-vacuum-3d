@@ -11,6 +11,8 @@ const FLAGS = ['room_edits', 'ai', 'views'];
 const ZOOM_STEP = 1.4;
 // Where the person left the camera, per robot and per browser: the card shows the map from there when it comes back.
 const cameraKey = (entity) => `dreame-vacuum-3d:camera:${entity}`;
+// How tall the model's walls are drawn (%), per robot and per browser, as the slider under the views left it.
+const wallsKey = (entity) => `dreame-vacuum-3d:walls:${entity}`;
 const REPLAY_SPEED = 20;     // a past cleaning plays this many times faster than the robot went
 const COVERAGE = 5;          // the coverage shows this many past cleanings
 const MAX_ZONES = 10;        // the robot cleans at most this many zones in one task
@@ -67,7 +69,7 @@ const STRINGS = {
     view3d: '3D', plan: 'Plan', follow: 'Follow', download: "Download the robot's floor plan (JSON)",
     downloadFrames: "Download the robot's floor plan and its camera's frames, for a 3D model (zip)",
     clean: 'Clean {room}', cancel: 'Cancel', close: 'Close', started: 'Cleaning {room}', failed: 'Could not start: {error}',
-    zoomIn: 'Zoom in', zoomOut: 'Zoom out', missing: 'Not on the map: {rooms}',
+    zoomIn: 'Zoom in', zoomOut: 'Zoom out', walls: 'Wall height', missing: 'Not on the map: {rooms}',
     start: 'Start', pause: 'Pause', dock: 'Back to the dock', commandFailed: 'The robot did not take it: {error}',
     zone: 'Draw zones to clean', drawZone: 'Drag on the floor to draw a zone; draw more to clean them all', zoneSize: 'Zone of {w} × {h} m',
     cleanZone: 'Clean the zone', theZone: 'the zone', zones: '{n} zones: {sizes}', cleanZones: 'Clean {n} zones', theZones: '{n} zones',
@@ -110,7 +112,7 @@ const STRINGS = {
     view3d: '3D', plan: 'Plano', follow: 'Seguir', download: 'Descargar el plano del robot (JSON)',
     downloadFrames: 'Descargar el plano del robot y las fotos de su cámara, para un modelo 3D (zip)',
     clean: 'Limpiar {room}', cancel: 'Cancelar', close: 'Cerrar', started: 'Limpiando {room}', failed: 'No se pudo empezar: {error}',
-    zoomIn: 'Acercar', zoomOut: 'Alejar', missing: 'No están en el mapa: {rooms}',
+    zoomIn: 'Acercar', zoomOut: 'Alejar', walls: 'Altura de las paredes', missing: 'No están en el mapa: {rooms}',
     start: 'Empezar', pause: 'Pausar', dock: 'Volver a la base', commandFailed: 'El robot no lo aceptó: {error}',
     zone: 'Dibujar zonas para limpiar', drawZone: 'Arrastra sobre el suelo para dibujar una zona; dibuja más para limpiarlas todas', zoneSize: 'Zona de {w} × {h} m',
     cleanZone: 'Limpiar la zona', theZone: 'la zona', zones: '{n} zonas: {sizes}', cleanZones: 'Limpiar {n} zonas', theZones: '{n} zonas',
@@ -223,6 +225,10 @@ const STYLE = `
   .seg button[aria-pressed="true"] { color: var(--text-primary-color, #fff); background: var(--primary-color); }
   .seg svg { width: 20px; height: 20px; fill: currentColor; }
   .views { top: 10px; right: 10px; }
+  /* The model's walls, lowered from full height down to the floor: a slider standing under the views, up is taller. */
+  .walls { top: 64px; right: 10px; padding: 10px 4px; }
+  .walls input { writing-mode: vertical-lr; direction: rtl; width: 28px; height: min(140px, calc(100% - 20px)); margin: 0;
+    accent-color: var(--primary-color); cursor: pointer; }
   /* The tools, down the left: what to do on the map. On a low card they give up some height, so all stay in the card. */
   .tools { top: 10px; left: 10px; flex-direction: column; max-height: calc(100% - 76px); }
   .tools button { padding: 0; width: 40px; flex: 0 1 40px; min-height: 0; }
@@ -534,6 +540,7 @@ class DreameVacuum3DCard extends HTMLElement {
             <button type="button" data-view="plan"></button>
             <button type="button" data-follow></button>
           </div>
+          <div class="seg walls" hidden><input type="range" min="0" max="100" step="1" value="100" data-walls></div>
           <div class="seg zoom">
             <button type="button" data-zoom="in">${svg('plus')}</button>
             <button type="button" data-zoom="out">${svg('minus')}</button>
@@ -574,7 +581,7 @@ class DreameVacuum3DCard extends HTMLElement {
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
-      camera: $('[data-camera]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai') };
+      camera: $('[data-camera]'), walls: $('[data-walls]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai') };
     this._els.photo.addEventListener('error', () => { this._els.photo.hidden = true; });
     this._els.camera.addEventListener('click', () => this._camera?.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
@@ -589,6 +596,11 @@ class DreameVacuum3DCard extends HTMLElement {
       this._follow = !this._follow;
       this._scene?.setFollow(this._follow);
       this._renderButtons();
+    });
+    root.querySelector('[data-walls]').addEventListener('input', (e) => {
+      const share = Number(e.target.value) / 100;
+      this._scene?.setWallHeight(share);
+      this._keep(wallsKey, share < 1 ? Math.round(share * 100) : null);
     });
     root.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => this._scene?.zoom(b.dataset.zoom === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP)));
     root.querySelector('[data-download]').addEventListener('click', () => this._download());
@@ -662,6 +674,7 @@ class DreameVacuum3DCard extends HTMLElement {
     s.onCamera = (at) => this._keepCamera(at);
     this._configureScene();
     s.setView(this._view, true);
+    s.setWallHeight(this._walls() / 100);
     if (s.putCamera(this._keptCamera())) {
       this._view = s.view;
       this._renderButtons();
@@ -682,22 +695,38 @@ class DreameVacuum3DCard extends HTMLElement {
     this._io.observe(this._els.viewport);
   }
 
-  _keptCamera() {
+  /** What this browser keeps for this robot under `key` (cameraKey, wallsKey), or null. */
+  _kept(key) {
     const entity = this._config?.entity;
     try {
-      return entity ? JSON.parse(localStorage.getItem(cameraKey(entity))) : null;
+      return entity ? JSON.parse(localStorage.getItem(key(entity))) : null;
     } catch {
       return null;   // no storage (a private window can refuse it), or not ours
     }
   }
 
-  _keepCamera(at) {
+  /** Keep `value` for this robot under `key`; null forgets it. */
+  _keep(key, value) {
     const entity = this._config?.entity;
     if (!entity) return;
     try {
-      if (at) localStorage.setItem(cameraKey(entity), JSON.stringify(at));
-      else localStorage.removeItem(cameraKey(entity));
-    } catch { /* no storage: the camera is framed again next time */ }
+      if (value != null) localStorage.setItem(key(entity), JSON.stringify(value));
+      else localStorage.removeItem(key(entity));
+    } catch { /* no storage: it's as at first next time */ }
+  }
+
+  _keptCamera() {
+    return this._kept(cameraKey);
+  }
+
+  _keepCamera(at) {
+    this._keep(cameraKey, at);
+  }
+
+  /** How tall the walls are drawn, in % of the model's height, as the slider was left: 100 at first. */
+  _walls() {
+    const kept = this._kept(wallsKey);
+    return Number.isFinite(kept) ? Math.min(100, Math.max(0, kept)) : 100;
   }
 
   _unmountScene() {
@@ -714,6 +743,9 @@ class DreameVacuum3DCard extends HTMLElement {
     const newView = c.view !== this._configView;   // else the view stays the one the person chose
     if (newView) this._view = this._configView = c.view;
     this._els.title.hidden = c.title === false || c.title === '';
+    // The walls' slider: only over a model, whose walls stand tall.
+    this._els.walls.parentElement.hidden = !c.model;
+    this._els.walls.value = String(this._walls());
     // The camera's panel only exists with camera: true.
     this._els.camera.hidden = !c.camera;
     if (c.camera && !this._camera) {
@@ -768,6 +800,8 @@ class DreameVacuum3DCard extends HTMLElement {
     r.querySelector('[data-follow]').setAttribute('aria-pressed', String(!!this._follow));
     r.querySelector('[data-zoom="in"]').setAttribute('aria-label', this._t('zoomIn'));
     r.querySelector('[data-zoom="out"]').setAttribute('aria-label', this._t('zoomOut'));
+    r.querySelector('[data-walls]').setAttribute('aria-label', this._t('walls'));
+    r.querySelector('[data-walls]').title = this._t('walls');
     this._labelDownload();
     r.querySelector('[data-history]').setAttribute('aria-label', this._t('history'));
     r.querySelector('[data-zone]').setAttribute('aria-label', this._t('zone'));
