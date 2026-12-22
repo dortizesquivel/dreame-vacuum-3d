@@ -2,6 +2,10 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.7.0 - 2026-12-22
+
+- feat(card): a full-screen button puts the card over the whole screen (#72) (6b83589)
+
 ## v0.6.4 - 2026-12-22
 
 - fix(valetudo): open the camera's stream again when it drops while the robot cleans (#71) (a11dcbd)
