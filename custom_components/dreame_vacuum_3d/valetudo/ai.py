@@ -46,7 +46,7 @@ from ..pictures import picture_url, prune_pictures, save_picture
 from .client import ValetudoClient, ValetudoError
 from .convert import rect_points
 from .coordinator import ValetudoCoordinator
-from .frames import FrameError, frames, one_frame
+from .frames import FrameError, frames, lasting, one_frame
 from .history import CLEANING, OVER, ValetudoHistory
 from .live_map import ValetudoLiveMap
 from .stream import PHOTO_ID
@@ -396,7 +396,7 @@ class ValetudoAI:
         fresh = asyncio.Event()
 
         async def read() -> None:
-            async for frame in frames(self._hass, self._client, FRAME_EVERY):
+            async for frame in lasting(lambda: frames(self._hass, self._client, FRAME_EVERY), "the AI"):
                 message = self._map.message or {}
                 latest[:] = [(frame, message.get("robot"), message.get("room"))]
                 fresh.set()
@@ -423,8 +423,6 @@ class ValetudoAI:
                     _LOGGER.debug("Couldn't look at a frame: %s", err)
             with contextlib.suppress(asyncio.CancelledError):
                 reader.result()
-        except FrameError as err:
-            _LOGGER.info("No frames from the robot's camera: %s", err)
         finally:
             reader.cancel()
 

@@ -16,7 +16,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from custom_components.dreame_vacuum_3d import pictures as pictures_module
 from custom_components.dreame_vacuum_3d.const import CONF_CAMERA, CONF_HOUSE_FRAMES, DOMAIN
-from custom_components.dreame_vacuum_3d.valetudo import views as views_module
+from custom_components.dreame_vacuum_3d.valetudo import frames as frames_module, views as views_module
 from custom_components.dreame_vacuum_3d.valetudo.coordinator import ValetudoState
 from custom_components.dreame_vacuum_3d.valetudo.frames import FrameError
 from custom_components.dreame_vacuum_3d.valetudo.views import _Pose, jpeg_size, pose_at, view_bin
@@ -200,13 +200,16 @@ async def test_at_most_so_many_frames(
 
 
 async def test_off_or_no_camera(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch) -> None:
-    """Without the camera nothing is read; a camera that fails leaves the cleaning alone."""
+    """Without the camera nothing is read; a camera that fails leaves the cleaning alone, and is tried again."""
+    tried: list[int] = []
 
     async def broken(hass, client, every):
+        tried.append(1)
         raise FrameError("no camera")
         yield b""  # pragma: no cover
 
     monkeypatch.setattr(views_module, "frames", broken)
+    monkeypatch.setattr(frames_module, "RETRY", 0.01)
     entry = await _setup(hass, aioclient_mock, **{CONF_CAMERA: False})
     views = entry.runtime_data.views
     await _robot(hass, entry, "cleaning")
@@ -219,7 +222,8 @@ async def test_off_or_no_camera(hass: HomeAssistant, aioclient_mock: AiohttpClie
     await hass.async_block_till_done()
     await _robot(hass, entry, "docked")
     await _robot(hass, entry, "cleaning")
-    await _until(lambda: views._task is not None and views._task.done())
+    await _until(lambda: len(tried) >= 3)
+    assert views._task is not None and not views._task.done()
     entry.runtime_data.coordinator.async_set_updated_data(None)
     await _robot(hass, entry, "docked")
     assert views._task is None
