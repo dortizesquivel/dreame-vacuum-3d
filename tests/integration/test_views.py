@@ -289,3 +289,33 @@ async def test_turned_off_while_cleaning_before_any_was_kept(
     assert not [n for n in pictures_module.pictures(hass, entry.entry_id) if "-view-" in n]
     await _robot(hass, entry, "docked")
     assert not entry.runtime_data.map.message.get("views")
+
+
+async def test_frames_wait_for_a_pose_only_as_long_as_one_could_place_them(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, tmp_path, monkeypatch, clock: list[float]
+) -> None:
+    """A frame every second; while the map stops, those older than the farthest apart two poses placing one go."""
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    feed: asyncio.Queue[bytes] = asyncio.Queue()
+
+    async def frames(hass, client, every):
+        assert every == views_module.EVERY == 1
+        while True:
+            yield await feed.get()
+
+    monkeypatch.setattr(views_module, "frames", frames)
+    entry = await _setup(hass, aioclient_mock)
+    views = entry.runtime_data.views
+    await _robot(hass, entry, "cleaning")
+    views.on_map({"robot": [0, 0, 0]})
+    for k in range(30):
+        clock[0] = 1001.0 + k
+        await feed.put(jpeg(body=bytes([k])))
+        await _until(lambda k=k: len(views._pending) and views._pending[-1][1].endswith(bytes([k]) + b"\xff\xd9"))
+    # Fed at 1001…1030, each showing 0.7 s earlier: the last 16 s of them wait.
+    assert [round(t + views_module.LAG) for t, _ in views._pending] == list(range(1015, 1031))
+    clock[0] = 1031.0
+    views.on_map({"robot": [0, 0, 0]})  # 31 s after the one before: too far apart, nothing placed
+    await hass.async_block_till_done()
+    assert not views.views and not views._pending
+    await _robot(hass, entry, "docked")

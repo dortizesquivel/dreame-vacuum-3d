@@ -1,7 +1,7 @@
 """Frames of the robot's camera, each with where the robot was, to build a 3D model of the house (docs/house-model.md).
 
-With the camera and the frames on in the robot's options, while it cleans a frame of its camera is kept every few
-seconds with the robot's pose at that moment. The card's ⤓ downloads them, with the robot's floor plan, as a zip
+With the camera and the frames on in the robot's options, while it cleans a frame of its camera is taken every second
+and kept with the robot's pose at that moment. The card's ⤓ downloads them, with the robot's floor plan, as a zip
 (`HouseView`): since each frame says where the camera was, the model can be built from them without working that out.
 
 The frames come a little after the moment they show, and the map's poses only every few seconds (every 2 s on a small
@@ -44,7 +44,9 @@ from .live_map import ValetudoLiveMap
 
 _LOGGER = logging.getLogger(__name__)
 
-EVERY = 3  # s between the camera's frames while it cleans
+# s between the camera's frames while it cleans: at the robot's 0.3 m/s it passes each place (BIN) in about 2 s, and
+# the frames placed are only those on its straight runs (the map's poses come every 4-8 s on a big map)
+EVERY = 1
 LAG = 0.7  # s a frame comes after the moment it shows
 MAX_GAP = 5  # s: two map poses this close place the frames between them, unless
 MAX_TURN = 15  # °/s: the robot turned faster than this (the frame is blurred or misplaced)
@@ -171,8 +173,10 @@ class ValetudoViews:
     async def _collect(self) -> None:
         try:
             async for frame in frames(self._hass, self._client, EVERY):
-                self._pending.append((clock() - LAG, frame))
-                del self._pending[:-3]  # the map stopped: only the latest few wait
+                now = clock()
+                self._pending.append((now - LAG, frame))
+                # The map stopped: a frame older than the farthest apart two poses placing one can't be placed
+                self._pending = [p for p in self._pending if p[0] >= now - MAX_RUN]
         except FrameError as err:
             _LOGGER.info("No frames from the robot's camera for the 3D model: %s", err)
 
