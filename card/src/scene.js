@@ -92,6 +92,11 @@ const HOLO_EDGE = {
     }`,
 };
 const HOLO_EDGE_ANGLE = 28;
+/** Whether `at` is a camera place, as Scene.cameraAt gives one (kept in a browser, so maybe not). */
+const isCamera = (at) => {
+  const xyz = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+  return !!at && ['3d', 'plan'].includes(at.view) && xyz(at.pos) && xyz(at.target);
+};
 const NO_TOP = 1e6;              // m: walls at their full height, uncut
 const MIN_WALL = 0.1;            // m: how low the walls can be cut, above the floor (the robot is about this tall)
 
@@ -173,10 +178,12 @@ export class VacuumScene {
     this.follow = false;
     this.framed = false;
     this.kept = null;         // where the person left the camera: { view, pos, target }; a resize keeps it there
+    this.homes = {};          // per view ('3d', 'plan'), where the person wants it to show: { view, pos, target }; else framed
     this.handling = false;
     this.moved = false;
     this.settling = false;
     this.onCamera = null;
+    this.onArrived = null;    // () => void, a glide (to a view, to the robot) ended
     this.glide = null;
     this.queue = [];          // poses still to glide to, each with the path's points on the way: { x, z, h, via }
     this.pathFirst = null;    // the path's first point and its length so far: to tell where it grew
@@ -801,26 +808,38 @@ export class VacuumScene {
     return box;
   }
 
-  /** view: '3d' (from above at an angle) or 'plan' (straight down, the map's +y up the screen). */
+  /**
+   * view: '3d' (from above at an angle) or 'plan' (straight down, the map's +y up the screen): where the person saved
+   * that view (setHomes), else the whole house framed.
+   */
   setView(name, instant = false) {
     this.view = name;
     this.kept = null;
-    const box = this._bounds();
-    if (box.isEmpty()) return;
+    const home = this.homes[name];
+    let pos, center;
+    if (home) {
+      pos = V(0, 0, 0).fromArray(home.pos);
+      center = V(0, 0, 0).fromArray(home.target);
+      this.controls.maxDistance = Math.max(this.controls.maxDistance, pos.distanceTo(center) * 1.5);
+    } else {
+      const box = this._bounds();
+      if (box.isEmpty()) return;
+      center = box.getCenter(V(0, 0, 0)).setY(this.xf?.floor ?? 0);
+      const size = box.getSize(V(0, 0, 0));
+      const t = Math.tan((FOV / 2) * Math.PI / 180);
+      const aspect = this.camera.aspect || 1.6;
+      const d = Math.max((size.z / 2 + 0.5) / t, (size.x / 2 + 0.5) / (t * aspect));
+      const dir = name === 'plan' ? V(0, 1, 0.0001) : V(0, 0.78, 0.62);
+      pos = center.clone().add(dir.normalize().multiplyScalar(d * (name === 'plan' ? 1 : 0.95)));
+      this.controls.maxDistance = Math.max(80, d * 3);
+    }
     this.framed = true;
-    const center = box.getCenter(V(0, 0, 0)).setY(this.xf?.floor ?? 0);
-    const size = box.getSize(V(0, 0, 0));
-    const t = Math.tan((FOV / 2) * Math.PI / 180);
-    const aspect = this.camera.aspect || 1.6;
-    const d = Math.max((size.z / 2 + 0.5) / t, (size.x / 2 + 0.5) / (t * aspect));
-    const dir = name === 'plan' ? V(0, 1, 0.0001) : V(0, 0.78, 0.62);
-    const pos = center.clone().add(dir.normalize().multiplyScalar(d * (name === 'plan' ? 1 : 0.95)));
-    this.controls.maxDistance = Math.max(80, d * 3);
     if (instant || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
       this.tween = null;
       this.camera.position.copy(pos);
       this.controls.target.copy(center);
       this.controls.update();
+      this.onArrived?.();
     } else {
       this.tween = { t0: performance.now(), dur: 800, pos, target: center, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
     }
@@ -857,10 +876,21 @@ export class VacuumScene {
     return { view: this.view, pos: r(this.camera.position), target: r(this.controls.target) };
   }
 
+  /** Where each view shows when chosen ({ '3d': cameraAt's, 'plan': … }): a view without one frames the house. */
+  setHomes(homes) {
+    this.homes = Object.fromEntries(Object.entries(homes ?? {}).filter(([view, at]) => isCamera(at) && at.view === view));
+  }
+
+  /** Whether the camera is where `at` (cameraAt's) put it, give or take a centimetre. */
+  isAt(at) {
+    const now = this.cameraAt();
+    const near = (a, b) => a.every((n, i) => Math.abs(n - b[i]) < 0.01);
+    return isCamera(at) && at.view === now.view && near(at.pos, now.pos) && near(at.target, now.target);
+  }
+
   /** Put the camera back where the person left it (cameraAt's), instead of framing the house; false if it isn't one. */
   putCamera(at) {
-    const xyz = (a) => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
-    if (!at || !['3d', 'plan'].includes(at.view) || !xyz(at.pos) || !xyz(at.target)) return false;
+    if (!isCamera(at)) return false;
     this.view = at.view;
     this.tween = null;
     this.camera.position.fromArray(at.pos);
@@ -1242,7 +1272,10 @@ export class VacuumScene {
       const tw = this.tween, s = Math.min(1, (now - tw.t0) / tw.dur), k = ease(s);
       this.camera.position.lerpVectors(tw.fromPos, tw.pos, k);
       this.controls.target.lerpVectors(tw.fromTarget, tw.target, k);
-      if (s >= 1) this.tween = null;
+      if (s >= 1) {
+        this.tween = null;
+        this.onArrived?.();
+      }
       moving = true;
     } else if (this.follow && this.robot.visible) {
       const delta = this.robot.position.clone().sub(this.controls.target).multiplyScalar(0.08);
