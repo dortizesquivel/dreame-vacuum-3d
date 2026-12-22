@@ -230,10 +230,25 @@ async def test_off_or_no_camera(hass: HomeAssistant, aioclient_mock: AiohttpClie
 def test_pose_at() -> None:
     poses = [_Pose(0, 0, 0, 350), _Pose(2, 200, 0, 10), _Pose(10, 200, 0, 10), _Pose(11, 200, 0, 10)]
     assert pose_at(poses, 1) == (100, 0, 360)  # across north, the short way
-    assert pose_at(poses, 5) is None  # 8 s between them
+    assert pose_at(poses, 5) == (200, 0, 10)  # 8 s between them, but standing still
     assert pose_at(poses, -1) is None and pose_at(poses, 12) is None
     assert pose_at([_Pose(3, 0, 0, 0), _Pose(3, 0, 0, 0)], 3) == (0, 0, 0)
     assert pose_at([_Pose(3, 0, 0, 0), _Pose(3, 0, 0, 5)], 3) is None
+
+
+def test_pose_at_across_a_long_gap_only_on_a_straight_run() -> None:
+    """A big map comes every 4 s or more: poses far apart place a frame if the robot went straight between them."""
+    east = [_Pose(0, 0, 0, 0), _Pose(10, 3000, 0, 2)]  # 3 m east in 10 s, heading east
+    assert pose_at(east, 5) == (1500, 0, 1)
+    back = [_Pose(0, 0, 0, 180), _Pose(10, -2000, 50, 182)]  # west, heading west: forwards; and backwards
+    assert pose_at(back, 5) == (-1000, 25, 181)
+    assert pose_at([_Pose(0, 0, 0, 0), _Pose(10, -2000, 0, 0)], 5) is not None  # reversing along its heading
+    sideways = [_Pose(0, 0, 0, 0), _Pose(10, 0, 2000, 0)]  # went north while heading east: it turned on the way
+    assert pose_at(sideways, 5) is None
+    assert pose_at([_Pose(0, 0, 0, 0), _Pose(10, 3000, 0, 20)], 5) is None  # its heading changed
+    assert pose_at([_Pose(0, 0, 0, 0), _Pose(20, 3000, 0, 0)], 5) is None  # too far apart to tell
+    assert pose_at([_Pose(0, 0, 0, 0), _Pose(6, 6000, 0, 0)], 3) is None  # 1 m/s: not a run it made
+    assert pose_at([_Pose(0, 0, 0, 0), _Pose(4, 0, 2000, 0)], 2) == (0, 1000, 0)  # close together: as before
 
 
 def test_view_bin_and_jpeg_size() -> None:
@@ -244,3 +259,33 @@ def test_view_bin_and_jpeg_size() -> None:
     assert jpeg_size(b"\xff\xd8\xff\xd9") is None
     assert jpeg_size(b"\xff\xd8\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00") is None
     assert jpeg_size(jpeg(0, 240)) is None
+
+
+async def test_turned_off_while_cleaning_before_any_was_kept(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, tmp_path, monkeypatch, clock: list[float]
+) -> None:
+    """Off is off: no more frames from that moment, even with none kept yet, and the card isn't offered any."""
+    monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    feed: asyncio.Queue[bytes] = asyncio.Queue()
+
+    async def frames(hass, client, every):
+        while True:
+            yield await feed.get()
+
+    monkeypatch.setattr(views_module, "frames", frames)
+    entry = await _setup(hass, aioclient_mock)
+    views = entry.runtime_data.views
+    await _robot(hass, entry, "cleaning")
+    assert views._task is not None
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_HOUSE_FRAMES: False})
+    await hass.async_block_till_done()
+    assert views._task is None
+    views.on_map({"robot": [1000, 2000, 90]})
+    await feed.put(jpeg(body=b"after off"))
+    # A frame already on its way when it was turned off isn't kept either.
+    await views.keep(jpeg(body=b"late"), (1000, 2000, 90))
+    await hass.async_block_till_done()
+    assert not views.views
+    assert not [n for n in pictures_module.pictures(hass, entry.entry_id) if "-view-" in n]
+    await _robot(hass, entry, "docked")
+    assert not entry.runtime_data.map.message.get("views")

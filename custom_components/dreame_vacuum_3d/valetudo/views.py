@@ -4,8 +4,10 @@ With the camera and the frames on in the robot's options, while it cleans a fram
 seconds with the robot's pose at that moment. The card's ⤓ downloads them, with the robot's floor plan, as a zip
 (`HouseView`): since each frame says where the camera was, the model can be built from them without working that out.
 
-The frames come a little after the moment they show, and the map's poses only every second or two: a frame's pose is
-the one between the two map poses around its moment, and a frame taken while the robot turns is left out. One frame
+The frames come a little after the moment they show, and the map's poses only every few seconds (every 2 s on a small
+map, 4 s or more on one over 145 m², more when a poll is slow): a frame's pose is the one between the two map poses
+around its moment. Poses more than 5 s apart place it only if the robot went straight between them, and a frame taken
+while the robot turns is left out. One frame
 is kept for each place and heading (the latest), so a few hundred cover the house; they're on disk beside the AI's
 pictures (pictures.py). Turning the frames off deletes them.
 """
@@ -19,6 +21,7 @@ import io
 from itertools import pairwise
 import json
 import logging
+import math
 import time
 from typing import Any
 import zipfile
@@ -43,8 +46,14 @@ _LOGGER = logging.getLogger(__name__)
 
 EVERY = 3  # s between the camera's frames while it cleans
 LAG = 0.7  # s a frame comes after the moment it shows
-MAX_GAP = 5  # s: two map poses farther apart than this don't say where the robot was between them
-MAX_TURN = 15  # °/s: a frame taken while the robot turned faster than this is blurred or misplaced
+MAX_GAP = 5  # s: two map poses this close place the frames between them, unless
+MAX_TURN = 15  # °/s: the robot turned faster than this (the frame is blurred or misplaced)
+# Farther apart (a big map is sent every 4 s or more, and a slow poll adds to it), only along a straight run: up to
+MAX_RUN = 16  # s apart, with the heading changed by at most
+RUN_TURN = 10  # °, the way it went at most
+RUN_SIDE = 20  # ° off its heading (forwards or backwards), and no faster than
+RUN_SPEED = 500  # mm/s (it cleans at about 300)
+STILL = 100  # mm: moved less than this, it didn't go any way
 BIN = 500  # mm, and
 BIN_TURN = 30  # °: one frame is kept for each place and heading this big
 MAX_VIEWS = 400  # at most this many frames (~40 kB each)
@@ -111,10 +120,14 @@ class ValetudoViews:
         return stop
 
     async def options_changed(self) -> None:
-        """Turned off: the frames are deleted."""
-        if self.on or not self.views:
+        """Turned off: no more frames, and those kept are deleted."""
+        if self.on:
             return
         self._stop_frames()
+        self._pending = []
+        self._changed = False
+        if not self.views:
+            return
         names = [v["picture"] for v in self.views.values()]
         self.views = {}
         self.stamp = int(time.time())
@@ -183,7 +196,7 @@ class ValetudoViews:
     async def keep(self, frame: bytes, pose: tuple[float, float, float]) -> None:
         """Keep a frame taken at `pose` (map mm and °), in place of the one kept for its place and heading."""
         size = jpeg_size(frame)
-        if size is None:
+        if size is None or not self.on:  # turned off since it was taken
             return
         x, y, a = pose
         key = view_bin(x, y, a)
@@ -230,11 +243,28 @@ def pose_at(poses: list[_Pose], t: float) -> tuple[float, float, float] | None:
         if before.t <= t < after.t or t == after.t == poses[-1].t:
             gap = after.t - before.t
             turn = (after.a - before.a + 180) % 360 - 180
-            if gap > MAX_GAP or (gap > 0 and abs(turn) / gap > MAX_TURN) or (gap == 0 and turn):
+            if (gap > 0 and abs(turn) / gap > MAX_TURN) or (gap == 0 and turn):
+                return None
+            if gap > MAX_GAP and not straight(before, after, gap, turn):
                 return None
             k = (t - before.t) / gap if gap else 0
             return (before.x + (after.x - before.x) * k, before.y + (after.y - before.y) * k, before.a + turn * k)
     return None
+
+
+def straight(before: _Pose, after: _Pose, gap: float, turn: float) -> bool:
+    """Whether the robot went straight between two map poses far apart, so that a pose between them is a line."""
+    if gap > MAX_RUN or abs(turn) > RUN_TURN:
+        return False
+    dx, dy = after.x - before.x, after.y - before.y
+    went = math.hypot(dx, dy)
+    if went / gap > RUN_SPEED:
+        return False
+    if went < STILL:
+        return True
+    heading = before.a + turn / 2
+    off = abs((math.degrees(math.atan2(dy, dx)) - heading + 180) % 360 - 180)
+    return min(off, 180 - off) <= RUN_SIDE
 
 
 def jpeg_size(data: bytes) -> tuple[int, int] | None:
