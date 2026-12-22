@@ -360,6 +360,78 @@ test('the pin saves where 3D shows the map, and the names of the rooms can be hi
   expect(errors).toEqual([]);
 });
 
+test('3D and Plan stop a glide the hand left, and keep what the person chose: the turn in Plan, and pins per robot', async ({ page }) => {
+  const errors = await open(page);
+  const card = page.locator('dreame-vacuum-3d-card');
+  const at = () => page.evaluate(() => window.demo.card._scene.cameraAt());
+  const entity = await page.evaluate(() => window.demo.card._config.entity);
+  const kept = (key) => page.evaluate((k) => localStorage.getItem(k), `dreame-vacuum-3d:${key}:${entity}`);
+  await card.locator('[data-view="3d"]').click();
+  await expect.poll(async () => !(await page.evaluate(() => window.demo.card._scene.tween))).toBe(true);
+  const framed = await at();
+
+  // A swipe let go while moving (the map glides on), then 3D at once: it ends framed, and nothing is kept.
+  await page.evaluate(() => {
+    const s = window.demo.card._scene;
+    s.controls._sphericalDelta.theta = 0.3;
+    s.controls._panOffset.set(0.5, 0, 0.5);
+    s.settling = true;
+  });
+  await card.locator('[data-view="3d"]').click();
+  await expect.poll(async () => !(await page.evaluate(() => window.demo.card._scene.tween)), { timeout: 30_000 }).toBe(true);
+  await page.waitForTimeout(500);   // a glide left on would show by now
+  const after = await at();
+  expect(after.pos.map((n, i) => Math.abs(n - framed.pos[i])).every((d) => d < 0.01)).toBe(true);
+  expect(Math.abs(after.az - framed.az)).toBeLessThan(0.001);
+  expect(await kept('camera')).toBeNull();
+
+  // Plan turned by hand: the pin keeps that turn, lit only there; Plan comes back to it, and so does the next visit.
+  await card.locator('[data-view="plan"]').click();
+  await expect.poll(async () => !(await page.evaluate(() => window.demo.card._scene.tween))).toBe(true);
+  await page.evaluate(() => {
+    const s = window.demo.card._scene, here = s.cameraAt();
+    s.putCamera({ ...here, az: 1.1 });   // as a two-finger turn leaves it
+  });
+  const pin = card.locator('[data-pin]');
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect(JSON.parse(await kept('homes')).plan.az).toBeCloseTo(1.1, 3);
+  await page.evaluate(() => {
+    const s = window.demo.card._scene;
+    s.putCamera({ ...s.cameraAt(), az: 1.9 });
+    s.onCamera(s.cameraAt());
+  });
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await card.locator('[data-view="plan"]').click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect((await at()).az).toBeCloseTo(1.1, 3);
+  await page.reload();
+  await page.waitForFunction(() => window.demo?.card?._map?.rooms && window.demo.card._scene?.robot.visible);
+  await card.locator('[data-view="plan"]').click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect((await at()).az).toBeCloseTo(1.1, 3);
+  await pin.click();   // there: Plan frames the house again
+  expect(await kept('homes')).toBeNull();
+
+  // The pin pressed while 3D still glides there: where the glide ends, not half-way.
+  await card.locator('[data-view="3d"]').click();
+  await pin.click();
+  const home = JSON.parse(await kept('homes'))['3d'];
+  expect(home.pos.map((n, i) => Math.abs(n - framed.pos[i])).every((d) => d < 0.01)).toBe(true);
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+
+  // Another robot in the card: what this browser keeps for that one (here, nothing), not this one's.
+  await card.locator('[data-walls]').evaluate((el) => { el.hidden = false; });
+  await page.evaluate(() => window.demo.card._scene.setWallHeight(0.3));
+  await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, entity: 'vacuum.another' }); });
+  const other = await page.evaluate(() => {
+    const s = window.demo.card._scene;
+    return { walls: s.wallShare, homes: Object.keys(s.homes), slider: window.demo.card._els.walls.value };
+  });
+  expect(other).toEqual({ walls: 1, homes: [], slider: '100' });
+  expect(errors).toEqual([]);
+});
+
 test('without a model there is no walls slider', async ({ page }) => {
   await open(page);
   await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, model: undefined }); });

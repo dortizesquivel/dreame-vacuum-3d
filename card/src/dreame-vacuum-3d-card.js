@@ -494,6 +494,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._camera?.restart();
     }
     if (this._root) this._applyConfig();
+    if (other && this._scene) this._keptView();   // the walls, pins and camera this browser keeps for this one
   }
 
   set hass(hass) {
@@ -695,14 +696,8 @@ class DreameVacuum3DCard extends HTMLElement {
       this._renderButtons();   // the pin: saved here, or to save here
     };
     s.onArrived = () => this._renderButtons();
-    s.setHomes(this._kept(homesKey));
     this._configureScene();
-    s.setView(this._view, true);
-    s.setWallHeight(this._walls() / 100);
-    if (s.putCamera(this._keptCamera())) {
-      this._view = s.view;
-      this._renderButtons();
-    }
+    this._keptView();
     s.setFollow(!!this._follow);
     if (this._camera?.open) s.setEyeCone(true, this._config.camera?.fov);
     if (this._hass) {
@@ -747,6 +742,16 @@ class DreameVacuum3DCard extends HTMLElement {
     this._keep(cameraKey, at);
   }
 
+  /** The map as this browser keeps it for this robot: its walls' height, its pinned views, where it was left. */
+  _keptView() {
+    const s = this._scene;
+    s.setHomes(this._kept(homesKey));
+    s.setWallHeight(this._walls() / 100);
+    if (s.putCamera(this._keptCamera())) this._view = s.view;
+    else s.setView(this._view, true);
+    this._renderButtons();
+  }
+
   /** Whether the rooms' names show: as the button left them in this browser, else as the config says. */
   _labels() {
     const kept = this._kept(labelsKey);
@@ -757,8 +762,8 @@ class DreameVacuum3DCard extends HTMLElement {
   _pinView() {
     const s = this._scene;
     if (!s || this._follow) return;
-    const homes = { ...this._kept(homesKey) }, here = s.cameraAt();
-    if (s.isAt(homes[here.view])) delete homes[here.view];
+    const homes = { ...this._kept(homesKey) }, here = s.restingAt();   // gliding to a view: there, not half-way
+    if (s.isAt(homes[here.view], here)) delete homes[here.view];
     else homes[here.view] = here;
     this._keep(homesKey, Object.keys(homes).length ? homes : null);
     s.setHomes(homes);
