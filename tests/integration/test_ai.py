@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
+import logging
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -475,26 +477,67 @@ async def test_an_error_explained_from_the_camera(
 async def test_frames_that_fail(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, answers, tmp_path, monkeypatch
 ) -> None:
-    """No camera: the cleaning goes on without frames; a frame the AI can't read is skipped."""
+    """No camera: the cleaning goes on without frames, the camera tried again; a frame the AI can't read is skipped."""
     monkeypatch.setattr(hass.config, "config_dir", str(tmp_path))
+    monkeypatch.setattr(frames_module, "RETRY", 0.01)
+    tried: list[int] = []
 
     async def broken(hass, client, every):
+        tried.append(1)
         raise FrameError("camera off")
         yield b""  # pragma: no cover
 
     monkeypatch.setattr(valetudo_ai, "frames", broken)
+    async_mock_service(hass, "persistent_notification", "create")  # the summary after the cleaning
     entry = await _setup(hass, aioclient_mock, **{CONF_AI_INVENTORY: True})
     ai = entry.runtime_data.ai
     await _robot(hass, entry, "cleaning")
-    await _until(lambda: ai._frames is None or ai._frames.done())
+    await _until(lambda: len(tried) >= 3)
+    assert ai._frames is not None and not ai._frames.done()
+    await _robot(hass, entry, "docked")
+    assert ai._frames is None
 
     async def one(hass, client, every):
         yield JPEG
 
     monkeypatch.setattr(valetudo_ai, "frames", one)
     answers["Dreame frame"] = "can't see"
-    await ai._look_around()
+    looking = asyncio.ensure_future(ai._look_around())
+    await _until(lambda: any(a[0] == "Dreame frame" for a in answers["asked"]))
+    looking.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await looking
     assert ai.sightings == []
+
+
+async def test_lasting_frames_open_the_camera_again(monkeypatch, caplog) -> None:
+    """A stream that drops is opened again, and one that can't be opened is tried again, later each time."""
+    caplog.set_level(logging.INFO, logger=frames_module.__name__)
+    monkeypatch.setattr(frames_module, "RETRY", 0.001)
+    slept: list[float] = []
+    real_sleep = asyncio.sleep
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        await real_sleep(0)
+
+    monkeypatch.setattr(frames_module.asyncio, "sleep", sleep)
+    calls: list[int] = []
+
+    async def opened():
+        calls.append(1)
+        if len(calls) in (2, 3):
+            raise FrameError("busy")
+        yield bytes([len(calls)])
+
+    got = []
+    async for frame in frames_module.lasting(opened, "a test"):
+        got.append(frame)
+        if len(got) == 3:
+            break
+    assert got == [b"\x01", b"\x04", b"\x05"] and len(calls) == 5
+    assert slept == [0.001, 0.002, 0.004, 0.001]  # dropped; can't open, twice (longer); dropped again
+    assert caplog.text.count("No frames from the robot's camera for a test") == 1
 
 
 async def test_ai_off(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, answers, hass_ws_client) -> None:

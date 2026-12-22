@@ -8,7 +8,7 @@ doesn't take the camera from the card.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 import contextlib
 import logging
 
@@ -22,6 +22,8 @@ _LOGGER = logging.getLogger(__name__)
 
 SOI, EOI = b"\xff\xd8", b"\xff\xd9"
 WIDTH = 640  # a frame's width, px: enough for the model, small to keep
+RETRY = 5  # s before the camera's stream is opened again after it dropped; doubled while it can't be opened, up to
+MAX_RETRY = 60  # s
 
 
 class FrameError(Exception):
@@ -92,6 +94,27 @@ async def frames(hass: HomeAssistant, client: ValetudoClient, every: float) -> A
             with contextlib.suppress(ProcessLookupError):
                 proc.kill()
             await proc.wait()
+
+
+async def lasting(open_frames: Callable[[], AsyncIterator[bytes]], what: str) -> AsyncIterator[bytes]:
+    """The frames `open_frames()` gives, the camera's stream opened again whenever it drops or can't be opened.
+
+    For the readers that run while the robot cleans, which a dropped stream would otherwise end for the rest of the
+    cleaning; they stop by being cancelled. `what` names the reader in the log.
+    """
+    wait, told = 0.0, False
+    while True:
+        try:
+            async for frame in open_frames():
+                wait, told = 0.0, False
+                yield frame
+            _LOGGER.debug("The camera's stream for %s ended; opening it again", what)
+        except FrameError as err:
+            if not told:
+                _LOGGER.info("No frames from the robot's camera for %s, trying again: %s", what, err)
+                told = True
+        wait = min(max(2 * wait, RETRY), MAX_RETRY)
+        await asyncio.sleep(wait)
 
 
 async def one_frame(hass: HomeAssistant, client: ValetudoClient, wait: float = 20) -> bytes:

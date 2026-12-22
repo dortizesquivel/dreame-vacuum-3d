@@ -38,7 +38,7 @@ from ..const import BACKEND_VALETUDO, CONF_BACKEND, CONF_CAMERA, CONF_HOUSE_FRAM
 from ..pictures import delete_pictures, pictures_dir, save_picture
 from .client import ValetudoClient
 from .coordinator import ValetudoCoordinator
-from .frames import FrameError, frames
+from .frames import frames, lasting
 from .history import CLEANING, OVER
 from .live_map import ValetudoLiveMap
 
@@ -171,14 +171,11 @@ class ValetudoViews:
         self._map.refresh()
 
     async def _collect(self) -> None:
-        try:
-            async for frame in frames(self._hass, self._client, EVERY):
-                now = clock()
-                self._pending.append((now - LAG, frame))
-                # The map stopped: a frame older than the farthest apart two poses placing one can't be placed
-                self._pending = [p for p in self._pending if p[0] >= now - MAX_RUN]
-        except FrameError as err:
-            _LOGGER.info("No frames from the robot's camera for the 3D model: %s", err)
+        async for frame in lasting(lambda: frames(self._hass, self._client, EVERY), "the house model"):
+            now = clock()
+            self._pending.append((now - LAG, frame))
+            # The map stopped: a frame older than the farthest apart two poses placing one can't be placed
+            self._pending = [p for p in self._pending if p[0] >= now - MAX_RUN]
 
     # --- placing the frames
 
