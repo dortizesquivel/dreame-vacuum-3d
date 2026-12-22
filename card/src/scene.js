@@ -363,7 +363,7 @@ export class VacuumScene {
     const dockSig = map.dock.join();
     if (!this.xf || this.xf.dockSig !== dockSig) {
       this.xf = { ...robotToModel(map.dock, this.model), dockSig };
-      this.sight.reset();
+      this.sight.reset(true);
       this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = this.marginSig = '';
       this._buildStuck();
       // The poses so far are in the old frame, nothing to glide from: _setPose places a robot that doesn't show.
@@ -375,7 +375,7 @@ export class VacuumScene {
     if (sig !== this.mapSig) {
       this.mapSig = sig;
       this._buildMap();
-      this.sight.reset();
+      this._sizeRooms(map);
     }
     const overlay = `${sig}|${(map.active ?? []).join()}|${this.selected.join()}`;
     if (overlay !== this.overlaySig) {
@@ -400,6 +400,19 @@ export class VacuumScene {
     for (const l of this.labelGroup.children) l.element.dataset.current = String(l.userData.id === map.room);
     if (!this.framed) this.setView(this.view, true);
     this.dirty = true;
+  }
+
+  /** The rooms' best angles are looked for again when one comes, goes or changes much: not each time the robot retouches its map. */
+  _sizeRooms(map) {
+    const sizes = {};
+    for (const id of Object.keys(map.rooms ?? {})) {
+      sizes[id] = 0;
+      for (let i = 2; i < (map.cells?.[id]?.length ?? 0); i += 3) sizes[id] += map.cells[id][i];
+    }
+    const before = this.sizes ?? {}, ids = Object.keys(sizes);
+    if (ids.length === Object.keys(before).length && ids.every((id) => Math.abs(sizes[id] - before[id]) <= 0.1 * before[id])) return;
+    this.sizes = sizes;
+    this.sight.reset(true);
   }
 
   /** Show how much room the robot left around each obstacle it passed near: a ring that far out, and its size. */
@@ -1045,7 +1058,7 @@ export class VacuumScene {
 
   /** The direction to see room `id` from: in Plan and where it isn't known, the camera's now. */
   _from(id) {
-    if (this.view !== 'plan' && !this.sight.done) this._look(true);
+    if (this.view !== 'plan' && !this.sight.done && !this.sight.seen[id]) this._look(true);
     const best = this.view === 'plan' ? null : this.sight.best(id);
     return best ? towards(best) : this.camera.position.clone().sub(this.controls.target).normalize();
   }
@@ -1073,7 +1086,7 @@ export class VacuumScene {
       room.looked = now;
       const id = this._robotRoom();
       if (id !== room.id) Object.assign(room, { id, since: now });
-      else if (id != null && id !== room.shown && now - room.since > SETTLED && view !== 'plan' && this.sight.done) {
+      else if (id != null && id !== room.shown && now - room.since > SETTLED && view !== 'plan' && this.sight.seen[id]) {
         const off = this.camera.position.clone().sub(this.controls.target), r = off.length();
         const best = this.sight.best(id, { az: Math.atan2(off.x, off.z), el: Math.asin(off.y / r) });
         room.shown = id;

@@ -63,15 +63,16 @@ export class Sight {
     this.reset();
   }
 
-  /** The house, its map or its walls' height changed: look again, once it is quiet. */
-  reset() {
-    this.seen = {};      // room id → for each of ANGLES, how much of its floor is seen from there
+  /** The house, its rooms or its walls' height changed: look again, once it is quiet. keep: till then, what it saw is good. */
+  reset(keep = false) {
+    if (!keep) this.seen = {};   // room id → for each of ANGLES, how much of its floor is seen from there; once all are in
+    this.fresh = {};             // the same, coming in
     this.left = ANGLES.map((_, k) => k);   // the angles whose picture isn't in yet
     this.points = null;
     this.rest = performance.now() + QUIET;
   }
 
-  /** Whether it has looked from every angle: until then no room has a best one. */
+  /** Whether it has looked from every angle since the last change. */
   get done() {
     return !this.left.length;
   }
@@ -94,7 +95,7 @@ export class Sight {
       const px = await this._draw(house, from, true);
       if (left === this.left) this._count(k, px, from, house);   // else the house changed meanwhile
     } catch {
-      this.left = left.filter((i) => i !== k);   // no picture from there (the WebGL context went): go on without
+      if (left === this.left) this._in(k);   // no picture from there (the WebGL context went): go on without
     }
     this.busy = false;
     this.rest = Math.max(this.rest, 2 * performance.now() - t0);
@@ -119,6 +120,12 @@ export class Sight {
     return cam;
   }
 
+  /** The picture from angle k is in, or won't come. */
+  _in(k) {
+    this.left = this.left.filter((i) => i !== k);
+    if (this.done) this.seen = this.fresh;
+  }
+
   /** How much of each room's floor is in the picture from angle k, and not behind something. */
   _count(k, px, cam, { rooms, floor }) {
     if (!this.points) {
@@ -126,7 +133,7 @@ export class Sight {
       for (const [id, all] of Object.entries(this.points)) {
         const every = Math.max(1, Math.ceil(all.length / SAMPLES));
         this.points[id] = all.filter((_, i) => i % every === 0);
-        this.seen[id] = ANGLES.map(() => 0);
+        this.fresh[id] = ANGLES.map(() => 0);
       }
     }
     const p = new Vector3();
@@ -138,9 +145,9 @@ export class Sight {
         const depth = px[i] / 255 + px[i + 1] / 65025 + px[i + 2] / 16581375;   // of the first thing there, 0 to 1
         if (depth * cam.far >= (p.z * 0.5 + 0.5) * cam.far - SLACK) seen += 1;
       }
-      this.seen[id][k] = points.length ? seen / points.length : 0;
+      this.fresh[id][k] = points.length ? seen / points.length : 0;
     }
-    this.left = this.left.filter((i) => i !== k);
+    this._in(k);
   }
 
   /** The house's depths from the camera, as bytes (later: a promise of them): what can be seen through hides nothing. */
@@ -176,7 +183,7 @@ export class Sight {
 
   /** The angle to see room `id` from (one of ANGLES), or null to stay at `now` or when it isn't known. */
   best(id, now = null) {
-    return this.done && this.seen[id] ? pickAngle(this.seen[id], now) : null;
+    return this.seen[id] ? pickAngle(this.seen[id], now) : null;
   }
 
   dispose() {

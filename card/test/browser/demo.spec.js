@@ -1069,6 +1069,13 @@ test('what each angle sees of a room\'s floor is what the furniture and walls le
   });
   expect(agree).toBe(total);
   expect(best).toBeGreaterThan(mean);   // so there is something to choose
+  // The robot retouching its map doesn't make it look again; a room that changes for real does, and till then it knows what it knew.
+  const again = await page.evaluate(() => {
+    const { card } = window.demo, s = card._scene, map = structuredClone(card._map), id = Object.keys(map.rooms)[0];
+    const change = (f) => { f(map); s.setMap(structuredClone(map)); return [s.sight.done, !!s.sight.best(id)]; };
+    return [change((m) => { m.cells[id][2] -= 1; }), change((m) => { m.cells[id].length = 3 * Math.floor(m.cells[id].length / 6); })];
+  });
+  expect(again).toEqual([[true, true], [false, true]]);
 });
 
 test('Follow sees the robot from its room\'s best side, turns once it settles in another, and lets go to a hand', async ({ page }) => {
