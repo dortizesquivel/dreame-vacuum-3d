@@ -40,6 +40,8 @@ const ICONS = {   // Material Design Icons
   restrict: 'M12 2C17.5 2 22 6.5 22 12S17.5 22 12 22 2 17.5 2 12 6.5 2 12 2M12 4C10.1 4 8.4 4.6 7.1 5.7L18.3 16.9C19.3 15.5 20 13.8 20 12C20 7.6 16.4 4 12 4M16.9 18.3L5.7 7.1C4.6 8.4 4 10.1 4 12C4 16.4 7.6 20 12 20C13.9 20 15.6 19.4 16.9 18.3Z',
   plus: 'M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z',
   minus: 'M19,13H5V11H19V13Z',
+  full: 'M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z',
+  unfull: 'M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z',
   download: 'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
   pin: 'M16,12V4H17V2H7V4H8V12L6,14V16H11.2V22H12.8V16H18V14L16,12M8.8,14L10,12.8V4H14V12.8L15.2,14H8.8Z',
   label: 'M16,17H5V7H16L19.55,12M17.63,5.84C17.27,5.33 16.67,5 16,5H5A2,2 0 0,0 3,7V17A2,2 0 0,0 5,19H16C16.67,19 17.27,18.66 17.63,18.15L22,12L17.63,5.84Z',
@@ -75,7 +77,7 @@ const STRINGS = {
     view3d: '3D', plan: 'Plan', follow: 'Follow', download: "Download the robot's floor plan (JSON)",
     downloadFrames: "Download the robot's floor plan and its camera's frames, for a 3D model (zip)",
     clean: 'Clean {room}', cancel: 'Cancel', close: 'Close', started: 'Cleaning {room}', failed: 'Could not start: {error}',
-    zoomIn: 'Zoom in', zoomOut: 'Zoom out', walls: 'Wall height',
+    zoomIn: 'Zoom in', zoomOut: 'Zoom out', full: 'Full screen', unfull: 'Leave full screen', walls: 'Wall height',
     pin: 'Show {view} like this', unpin: '{view} frames the whole house again', labelsOn: 'Show the rooms\' names', labelsOff: 'Hide the rooms\' names', missing: 'Not on the map: {rooms}',
     start: 'Start', pause: 'Pause', dock: 'Back to the dock', commandFailed: 'The robot did not take it: {error}',
     zone: 'Draw zones to clean', drawZone: 'Drag on the floor to draw a zone; draw more to clean them all', zoneSize: 'Zone of {w} × {h} m',
@@ -119,7 +121,7 @@ const STRINGS = {
     view3d: '3D', plan: 'Plano', follow: 'Seguir', download: 'Descargar el plano del robot (JSON)',
     downloadFrames: 'Descargar el plano del robot y las fotos de su cámara, para un modelo 3D (zip)',
     clean: 'Limpiar {room}', cancel: 'Cancelar', close: 'Cerrar', started: 'Limpiando {room}', failed: 'No se pudo empezar: {error}',
-    zoomIn: 'Acercar', zoomOut: 'Alejar', walls: 'Altura de las paredes',
+    zoomIn: 'Acercar', zoomOut: 'Alejar', full: 'Pantalla completa', unfull: 'Salir de pantalla completa', walls: 'Altura de las paredes',
     pin: 'Que {view} se vea así', unpin: 'Que {view} vuelva a mostrar toda la casa', labelsOn: 'Mostrar los nombres de los cuartos', labelsOff: 'Ocultar los nombres de los cuartos', missing: 'No están en el mapa: {rooms}',
     start: 'Empezar', pause: 'Pausar', dock: 'Volver a la base', commandFailed: 'El robot no lo aceptó: {error}',
     zone: 'Dibujar zonas para limpiar', drawZone: 'Arrastra sobre el suelo para dibujar una zona; dibuja más para limpiarlas todas', zoneSize: 'Zona de {w} × {h} m',
@@ -167,6 +169,20 @@ const STYLE = `
     --dv-glass: color-mix(in srgb, var(--dv-surface) 80%, transparent);
     --dv-ease: cubic-bezier(.2, .8, .2, 1); --dv-play: ${PLAY}; }
   ha-card { overflow: hidden; }
+  /* Full screen: a popover over the whole page, whatever the dashboard puts around the card. The map takes the height the
+     header, the drawer and the routines leave, and never less than a low card's. */
+  ha-card[data-full] { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; box-sizing: border-box;
+    width: auto; height: auto; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; transition: none;
+    color: var(--primary-text-color); background: var(--dv-surface); touch-action: none;
+    padding: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) var(--safe-area-inset-right, env(safe-area-inset-right, 0px))
+      var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) var(--safe-area-inset-left, env(safe-area-inset-left, 0px)); }
+  ha-card[data-full]::backdrop { background: var(--primary-background-color, #fff); }   /* under a see-through card */
+  ha-card[data-full] > .head { flex: none; }
+  ha-card[data-full] > .viewport { flex: 1 0 200px; height: auto !important; }
+  ha-card[data-full] > :is(.panel, .routines) { flex: 0 1 auto; max-height: 50%; box-sizing: border-box; overflow-y: auto;
+    overscroll-behavior: contain; touch-action: pan-y; }
+  /* A phone lying down: an open drawer needs the routines' height. */
+  @media (max-height: 500px) { ha-card[data-full] > .panel:not([hidden]) ~ .routines { display: none; } }
   button { -webkit-tap-highlight-color: transparent; }
   button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   [hidden] { display: none !important; }
@@ -234,8 +250,8 @@ const STYLE = `
   .seg svg { width: 20px; height: 20px; fill: currentColor; }
   .views { top: 10px; right: 10px; }
   /* The model's walls, lowered from full height down to the floor: a slider standing under the views, up is taller. */
-  .walls { top: 64px; right: 10px; padding: 10px 4px; }
-  .walls input { writing-mode: vertical-lr; direction: rtl; width: 28px; height: min(140px, calc(100% - 20px)); margin: 0;
+  .walls { top: 64px; right: 10px; padding: 10px 4px; height: min(162px, calc(100% - 74px)); }
+  .walls input { writing-mode: vertical-lr; direction: rtl; width: 28px; height: 100%; margin: 0;
     accent-color: var(--primary-color); cursor: pointer; }
   /* The tools, down the left: what to do on the map. On a low card they give up some height, so all stay in the card. */
   .tools { top: 10px; left: 10px; flex-direction: column; max-height: calc(100% - 76px); }
@@ -517,6 +533,7 @@ class DreameVacuum3DCard extends HTMLElement {
   getCardSize() { return Math.ceil((this._config?.height ?? 420) / 50) + 1; }
 
   connectedCallback() {
+    if (this._full) this._cover();   // the dashboard moved the card while full screen: it stays so
     this._mountScene();
     if (this._noWebgl) this._camera?.setOnScreen(true);   // else the scene's IntersectionObserver says so
     if (this._hass) this._subscribe();
@@ -526,6 +543,57 @@ class DreameVacuum3DCard extends HTMLElement {
     this._unmountScene();
     this._camera?.setOnScreen(false);
     this._unsubscribe();
+    // Gone from the page, not only moved in it (a dashboard rearranges its cards when the window changes size).
+    if (this._full) setTimeout(() => { if (!this.isConnected) this._setFull(false); }, 1000);
+  }
+
+  /**
+   * The card over the whole screen, or back in its place. The card itself is only a popover over the page, which works
+   * everywhere; the page is what goes full screen, where the browser lets it (an iPhone doesn't: there the card fills the
+   * window), so a dashboard that moves the card about doesn't end it.
+   */
+  _setFull(on) {
+    if (!!this._full === on) return;
+    const { card, viewport } = this._els;
+    if (on) {
+      this.style.minHeight = `${this.offsetHeight}px`;   // its place on the dashboard, so nothing there moves
+      const full = this._full = { aspect: viewport.clientWidth / viewport.clientHeight || null, page: false };
+      document.addEventListener('keydown', this._onFullKey);
+      document.addEventListener('fullscreenchange', this._onFullChange);
+      this._cover();
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })?.then(() => {
+          if (this._full !== full) { document.exitFullscreen?.()?.catch(() => {}); return; }   // left before it got there
+          full.page = true;
+          this._cover();   // the page came on top as it went full screen: the card over it again
+        }, () => {});
+      }
+    } else {
+      const { page } = this._full;
+      this._full = null;
+      document.removeEventListener('keydown', this._onFullKey);
+      document.removeEventListener('fullscreenchange', this._onFullChange);
+      card.removeAttribute('popover');   // this closes it too
+      card.removeAttribute('data-full');
+      this.style.minHeight = '';
+      if (page && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    }
+    this._scene?.setFull(this._full?.aspect ?? null);
+    this._renderButtons();
+  }
+
+  _onFullKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented) this._setFull(false); };
+
+  _onFullChange = () => { if (this._full?.page && !document.fullscreenElement) this._setFull(false); };   // Esc, or the browser's own way out
+
+  /** The card on top of the page, over what got there after it. A browser without popovers has it as high as z-index goes. */
+  _cover() {
+    const { card } = this._els;
+    card.setAttribute('data-full', '');
+    if (!card.showPopover) return;
+    card.setAttribute('popover', 'manual');
+    if (card.matches(':popover-open')) card.hidePopover();
+    card.showPopover();
   }
 
   _lang() {
@@ -556,6 +624,7 @@ class DreameVacuum3DCard extends HTMLElement {
           <div class="seg zoom">
             <button type="button" data-zoom="in">${svg('plus')}</button>
             <button type="button" data-zoom="out">${svg('minus')}</button>
+            <button type="button" data-full-screen>${svg('full')}</button>
             <button type="button" data-pin aria-pressed="false">${svg('pin')}</button>
             <button type="button" data-labels aria-pressed="true">${svg('label')}</button>
             <button type="button" data-download>${svg('download')}</button>
@@ -591,7 +660,7 @@ class DreameVacuum3DCard extends HTMLElement {
       </ha-card>`;
     this._root = root;
     const $ = (s) => root.querySelector(s);
-    this._els = { title: $('.title'), chip: $('.chip'), viewport: $('.viewport'), status: $('.status'), panel: $('.panel'),
+    this._els = { card: $('ha-card'), full: $('[data-full-screen]'), title: $('.title'), chip: $('.chip'), viewport: $('.viewport'), status: $('.status'), panel: $('.panel'),
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
@@ -623,6 +692,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._keep(wallsKey, share < 1 ? Math.round(share * 100) : null);
     });
     root.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => this._scene?.zoom(b.dataset.zoom === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP)));
+    this._els.full.addEventListener('click', () => this._setFull(!this._full));
     root.querySelector('[data-download]').addEventListener('click', () => this._download());
     root.querySelector('[data-zone]').addEventListener('click', () => this._setZoneMode(!this._zoneMode));
     root.querySelector('[data-point]').addEventListener('click', () => this._setPointMode(!this._pointMode));
@@ -696,6 +766,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._renderButtons();   // the pin: saved here, or to save here
     };
     s.onArrived = () => this._renderButtons();
+    if (this._full) s.setFull(this._full.aspect);
     this._configureScene();
     this._keptView();
     s.setFollow(!!this._follow);
@@ -856,6 +927,8 @@ class DreameVacuum3DCard extends HTMLElement {
     names.setAttribute('aria-label', this._t(shown ? 'labelsOff' : 'labelsOn'));
     r.querySelector('[data-zoom="in"]').setAttribute('aria-label', this._t('zoomIn'));
     r.querySelector('[data-zoom="out"]').setAttribute('aria-label', this._t('zoomOut'));
+    this._els.full.setAttribute('aria-label', this._t(this._full ? 'unfull' : 'full'));
+    this._els.full.querySelector('path').setAttribute('d', ICONS[this._full ? 'unfull' : 'full']);
     r.querySelector('[data-walls]').setAttribute('aria-label', this._t('walls'));
     r.querySelector('[data-walls]').title = this._t('walls');
     this._labelDownload();

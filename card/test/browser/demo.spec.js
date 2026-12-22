@@ -781,6 +781,150 @@ test('the camera frames the house again when the card resizes', async ({ page })
   expect(Math.hypot(...fitted.map((v, i) => v - after[i]))).toBeLessThan(1e-6);
 });
 
+/** The size of the window, and whether the card covers all of it: at the four corners and in the middle, what shows is the card. */
+const covers = (page) => page.evaluate(() => {
+  const w = window.innerWidth, h = window.innerHeight;
+  return [[3, 3], [w - 3, 3], [3, h - 3], [w - 3, h - 3], [w / 2, h / 2]]
+    .every(([x, y]) => document.elementFromPoint(x, y) === window.demo.card);
+});
+
+test('full screen: the card over the whole page with all its buttons, and back in its place', async ({ page }) => {
+  const errors = await open(page, '&camera');
+  const card = page.locator('dreame-vacuum-3d-card'), full = card.locator('[data-full-screen]');
+  const note = page.locator('p.note'), canvas = card.locator('.viewport > canvas');
+  const before = { card: await card.boundingBox(), note: await note.boundingBox(), canvas: await canvas.boundingBox() };
+  await expect(full).toHaveAttribute('aria-label', 'Full screen');
+  expect(await covers(page)).toBe(false);
+
+  await full.click();
+  await expect(full).toHaveAttribute('aria-label', 'Leave full screen');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === document.documentElement)).toBe(true);
+  await expect.poll(() => covers(page)).toBe(true);
+  const size = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+  await expect.poll(async () => (await canvas.boundingBox()).width).toBe(size[0]);
+  // The map has all the height but the header's and the routines'.
+  const rest = (await card.locator('.head').boundingBox()).height + (await card.locator('.routines').boundingBox()).height;
+  expect(Math.abs((await canvas.boundingBox()).height - (size[1] - rest))).toBeLessThanOrEqual(2);
+  // Everything works from there: the drawer opens under the map.
+  await card.locator('[data-settings]').click();
+  await card.locator('.panel').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const [view, panel] = [await card.locator('.viewport').boundingBox(), await card.locator('.panel').boundingBox()];
+  expect(panel.y).toBeGreaterThanOrEqual(view.y + view.height - 1);
+  expect(panel.y + panel.height).toBeLessThanOrEqual(size[1] + 1);
+  await card.locator('.panel .cancel').click();
+  // As solid as the card, in the theme's colour.
+  const colour = await page.evaluate(() => {
+    document.documentElement.style.setProperty('--card-background-color', 'rgb(28, 28, 28)');
+    return getComputedStyle(window.demo.card.shadowRoot.querySelector('ha-card')).backgroundColor;
+  });
+  expect(colour).toBe('rgb(28, 28, 28)');
+  // Its place on the dashboard stays, so nothing there moves.
+  expect(await page.evaluate(() => window.demo.card.offsetHeight)).toBe(Math.round(before.card.height));
+
+  await full.click();
+  await expect(full).toHaveAttribute('aria-label', 'Full screen');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBe(null);
+  await expect.poll(async () => ({ card: await card.boundingBox(), note: await note.boundingBox(), canvas: await canvas.boundingBox() })).toEqual(before);
+  expect(await page.evaluate(() => window.demo.card.style.minHeight)).toBe('');
+
+  // The browser's own way out (its Esc, or a phone's back) puts the card back too.
+  await full.click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement && window.demo.card._full?.page)).toBe(true);
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(full).toHaveAttribute('aria-label', 'Full screen');
+  await expect.poll(async () => canvas.boundingBox()).toEqual(before.canvas);
+  expect(errors).toEqual([]);
+});
+
+test('full screen where the browser has none for a page (an iPhone): the card fills the window, Esc closes it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const errors = await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), full = card.locator('[data-full-screen]');
+  // A dashboard around it with a bar on top and a transform, which a fixed box alone wouldn't get out of.
+  await page.evaluate(() => {
+    document.documentElement.requestFullscreen = undefined;
+    document.querySelector('#cards').style.transform = 'translateX(0)';
+    document.querySelector('header').style.cssText += 'position: sticky; top: 0; z-index: 99;';
+  });
+  await full.click();
+  expect(await covers(page)).toBe(true);
+  expect(await page.evaluate(() => document.fullscreenElement)).toBe(null);
+  // One finger turns the map and the wheel zooms: there is no page to scroll.
+  const hands = () => page.evaluate(() => {
+    const { controls, renderer, _onWheel } = window.demo.card._scene;
+    _onWheel({ ctrlKey: false, metaKey: false });
+    return [renderer.domElement.style.touchAction, controls.touches.ONE >= 0, controls.enableZoom];
+  });
+  expect(await hands()).toEqual(['none', true, true]);
+  // Lying down, with the drawer open, the map keeps a low card's height.
+  await page.setViewportSize({ width: 844, height: 390 });
+  await card.locator('[data-settings]').click();
+  await card.locator('.panel').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  const view = await card.locator('.viewport').boundingBox(), walls = await card.locator('.walls').boundingBox();
+  expect(view.height).toBeGreaterThanOrEqual(200);
+  expect(walls.y + walls.height).toBeLessThanOrEqual(view.y + view.height);
+  const panel = await card.locator('.panel').boundingBox();
+  expect(panel.y + panel.height).toBeLessThanOrEqual(391);
+  const three = card.locator('.opts [data-key="repeats"] [data-option="3"]');
+  await three.click();   // scrolled to, inside the drawer
+  await expect(three).toHaveAttribute('aria-checked', 'true');
+
+  await page.keyboard.press('Escape');
+  await expect(full).toHaveAttribute('aria-label', 'Full screen');
+  expect(await covers(page)).toBe(false);
+  expect(await hands()).toEqual(['pan-y', false, false]);
+  expect(errors).toEqual([]);
+});
+
+test('full screen keeps the place the person chose, seeing as much across, and the pin', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, '&house=flat');
+  await page.evaluate(() => { document.documentElement.requestFullscreen = undefined; });
+  const card = page.locator('dreame-vacuum-3d-card'), full = card.locator('[data-full-screen]'), pin = card.locator('[data-pin]');
+  await page.evaluate(() => window.demo.card._scene.zoom(1.2));
+  await expect.poll(() => page.evaluate(() => !!window.demo.card._scene.kept)).toBe(true);
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  // How much the camera sees to each side, a metre away.
+  const see = () => page.evaluate(() => {
+    const { camera } = window.demo.card._scene;
+    return { at: window.demo.card._scene.cameraAt(), across: (Math.tan((camera.fov / 2) * Math.PI / 180) * camera.aspect) / camera.zoom };
+  });
+  const before = await see();
+  await full.click();
+  await expect.poll(() => page.evaluate(() => window.demo.card._scene.camera.aspect)).toBeLessThan(0.6);
+  const during = await see();
+  expect(during.at).toEqual(before.at);
+  expect(during.across).toBeCloseTo(before.across, 5);
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await full.click();
+  await expect.poll(see).toEqual(before);
+  // A house framed whole is framed for the screen: no wider than it needs.
+  await pin.click();
+  await card.locator('[data-view="3d"]').click();
+  await full.click();
+  expect(await page.evaluate(() => { const s = window.demo.card._scene; return [s.camera.zoom, s.kept]; })).toEqual([1, null]);
+});
+
+test('full screen holds while the dashboard moves the card, and ends when the card leaves the page', async ({ page }) => {
+  const errors = await open(page);
+  const full = page.locator('dreame-vacuum-3d-card [data-full-screen]');
+  await full.click();
+  await expect.poll(() => page.evaluate(() => window.demo.card._full?.page)).toBe(true);
+  await page.evaluate(() => { const { card } = window.demo; card.remove(); document.querySelector('#cards').append(card); });
+  expect(await covers(page)).toBe(true);
+  await page.waitForTimeout(1200);
+  expect(await covers(page)).toBe(true);
+  expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.demo.card._scene?.cardAspect > 1)).toBe(true);
+  await page.evaluate(() => window.demo.card.remove());
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBe(null);
+  await page.evaluate(() => document.querySelector('#cards').append(window.demo.card));
+  await expect(full).toHaveAttribute('aria-label', 'Full screen');
+  expect(await covers(page)).toBe(false);
+  expect(errors).toEqual([]);
+});
+
 test('the floor effects redraw only around what changed, the same as drawing it all', async ({ page }) => {
   await open(page, '&house=flat&dry=30');
   await page.evaluate(() => { const { sim, send, card } = window.demo; sim.clean(Object.keys(card._map.rooms).map(Number)); send(); });
