@@ -727,6 +727,7 @@ test('a wet floor that is only drying is drawn about once a second, not every fr
   await page.waitForFunction(() => { const s = window.demo.card._scene; return !s.glide && !s.queue.length; });
   // The dust fades out and the camera settles.
   await page.waitForFunction(() => window.demo.card._scene.effects.layers.dust.mesh.material.opacity < 0.006);
+  await page.waitForFunction(() => window.demo.card._scene.sight.done);   // and the rooms' best angles are looked for, once
   await page.waitForTimeout(500);
   const { renders, wet } = await page.evaluate(async () => {
     const s = window.demo.card._scene, render = s.renderer.render.bind(s.renderer);
