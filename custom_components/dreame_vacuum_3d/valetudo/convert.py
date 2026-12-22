@@ -23,6 +23,38 @@ STROKE_MODE = {"vacuum": "vacuum", "mop": "mop", "vacuum_and_mop": "both"}
 # Valetudo's restricted zone entities → the card's names for them.
 RESTRICTED = {"no_go_area": "no_go", "no_mop_area": "no_mop"}
 _CONFIDENCE = re.compile(r"\s*\((\d+)\s*%\)\s*$")
+# What Valetudo calls what the robot's camera recognised (its DreameConst AI classifier names) → the card's names for
+# them, which the cloud backend uses too. Anything else keeps Valetudo's name, and the card shows it as it is.
+THINGS = {
+    "Shoes": "shoes",
+    "Sock": "sock",
+    "Cable": "wire",
+    "Toy": "toy",
+    "Feces": "pet_waste",
+    "Trash Can": "trash_can",
+    "Fabric": "fabric",
+    "Power Strip": "power_strip",
+    "Bathroom Scale": "scale",
+    "Stain": "stain",
+    "Stubborn stain": "stain",
+    "Solid liquid": "liquid_stain",
+    "Pet": "pet",
+    "Pet Bowl": "food_bowl",
+    "Pet house": "pet_bed",
+    "Furniture Leg": "leg",
+    "Black Desk Leg": "leg",
+    "Particles area": "particles",
+    "Cleaner": "cleaning_tools",
+    "Sweeper": "cleaning_tools",
+    "Pedestal": "pedestal",
+    "Bottle": "bottle",
+    "Flower pot": "flower_pot",
+    "Yoga mat": "yoga_mat",
+    "Obstacle": "obstacle",
+    "Ambiguous Other": "obstacle",
+}
+# Not something on the floor: the dock and its way in, which the camera sees too.
+NOT_THINGS = {"Dock", "Dock Entrance"}
 
 
 def point(x_v: float, y_v: float) -> tuple[int, int]:
@@ -144,7 +176,11 @@ def convert(vmap: dict[str, Any], operation_mode: str | None = None) -> Converte
         "active": sorted(active),
         "zones": [z for z in zones if z],
         "obstacles": [
-            _obstacle(e) for e in entities if e.get("type") == "obstacle" and len(e.get("points") or []) >= 2
+            o
+            for e in entities
+            if e.get("type") == "obstacle" and len(e.get("points") or []) >= 2
+            for o in [_obstacle(e)]
+            if o["type"] not in NOT_THINGS
         ],
         "furniture": [],
         "new_cells": [],
@@ -206,7 +242,7 @@ def _obstacle(e: dict[str, Any]) -> dict[str, Any]:
     return {
         "x": x,
         "y": y,
-        "type": _CONFIDENCE.sub("", label) or "obstacle",
+        "type": THINGS.get(name := _CONFIDENCE.sub("", label).strip(), name) or "obstacle",
         "code": None,
         "confidence": int(m.group(1)) if m else None,
         "source": "camera",

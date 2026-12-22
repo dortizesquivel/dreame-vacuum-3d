@@ -54,7 +54,7 @@ def test_whole_map() -> None:
         {
             "x": -26768,
             "y": 27672,
-            "type": "Shoes",
+            "type": "shoes",  # Valetudo's "Shoes (96%)", by the card's name
             "code": None,
             "confidence": 96,
             "source": "camera",
@@ -124,3 +124,20 @@ def test_path_updates() -> None:
     assert path_update(a, [{"mode": "mop", "points": [[0, 0], [1, 0]]}])["path"]
     assert path_update(more, [{"mode": "vacuum", "points": [[9, 9]]}, *more[1:]])["path"]
     assert path_update(a, [])["path"] == []
+
+
+def test_obstacles_by_the_cards_names() -> None:
+    """Valetudo's names for what the camera saw become the card's; the dock isn't one; others keep theirs."""
+
+    def obstacle(label: str) -> dict:
+        return {"type": "obstacle", "points": [600, 500], "metaData": {"label": label}}
+
+    labels = ["Feces (88%)", "Cable", "Furniture Leg (70%)", "Pedestal (60%)", "Dock (99%)", "Dock Entrance", "Mirror"]
+    got = convert({"layers": [], "entities": [obstacle(x) for x in labels]}).pose_part["obstacles"]
+    assert [(o["type"], o["confidence"]) for o in got] == [
+        ("pet_waste", 88),
+        ("wire", None),
+        ("leg", 70),
+        ("pedestal", 60),
+        ("Mirror", None),
+    ]

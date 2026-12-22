@@ -24,6 +24,11 @@ export const OBSTACLES = {
   hair: { en: 'Hair', es: 'Pelos', icon: '🧶', size: [0.15, 0, 0.15], flat: true },
   paper: { en: 'Paper', es: 'Papel', icon: '📄', size: [0.21, 0, 0.3], flat: true },
   sundry: { en: 'Things', es: 'Objetos', icon: '📦', size: [0.2, 0.1, 0.2] },
+  // Seen by name on Valetudo, which says what the camera recognised (the cloud gives a code)
+  pedestal: { en: 'Stand base', es: 'Base de un soporte', icon: '🛞', size: [0.3, 0.05, 0.3], round: true },
+  bottle: { en: 'Bottle', es: 'Botella', icon: '🍾', size: [0.08, 0.25, 0.08], round: true },
+  flower_pot: { en: 'Flower pot', es: 'Maceta', icon: '🪴', size: [0.25, 0.3, 0.25], round: true },
+  yoga_mat: { en: 'Yoga mat', es: 'Esterilla', icon: '🧘', size: [0.6, 0.01, 1.7] },
   obstacle: { en: 'Obstacle', es: 'Obstáculo', icon: '⚠️', size: [0.2, 0.12, 0.2] },
 };
 
@@ -39,8 +44,11 @@ export const NEW_HEIGHT = 0.12;   // m: what the lidar newly sees is drawn this 
 
 /** The obstacle's name in the card's language, with its icon. */
 export function thingLabel(type, lang) {
-  const o = OBSTACLES[type] ?? OBSTACLES.obstacle;
-  return `${o.icon} ${o[lang] ?? o.en}`;
+  const o = OBSTACLES[type];
+  // One the card has no name for keeps the robot's own (Valetudo's, in English), rather than a bare "Obstacle".
+  if (!o && typeof type === 'string' && type.trim() && !/^[a-z0-9_]+$/.test(type)) return `${OBSTACLES.obstacle.icon} ${type.trim()}`;
+  const { icon, en, [lang]: named } = o ?? OBSTACLES.obstacle;
+  return `${icon} ${named ?? en}`;
 }
 
 /** A turn for an obstacle, the same every time for the same spot, so they don't all line up. */

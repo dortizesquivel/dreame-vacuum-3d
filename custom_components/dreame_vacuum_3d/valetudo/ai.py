@@ -247,7 +247,9 @@ class ValetudoAI:
             task,
             "Dreame obstacle",
             OBSTACLE_PROMPT.format(
-                label=o.get("type") or "obstacle", room=self._in_room(room), language=language(self._hass)
+                label=str(o.get("type") or "obstacle").replace("_", " "),
+                room=self._in_room(room),
+                language=language(self._hass),
             ),
             [image],
         )
@@ -260,7 +262,7 @@ class ValetudoAI:
         record: Record = {
             "photo": photo,
             "t": now,
-            "thing": str(answer.get("thing") or o.get("type") or ""),
+            "thing": str(answer.get("thing") or str(o.get("type") or "").replace("_", " ")),
             "description": str(answer.get("description") or ""),
             "pick_up": bool(answer.get("pick_up")),
             "pet_waste": bool(answer.get("pet_waste")),
