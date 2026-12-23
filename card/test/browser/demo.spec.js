@@ -357,12 +357,14 @@ test('the pin saves where 3D shows the map, and the names of the rooms can be hi
   const framed = await at();
   await expect(pin).toHaveAttribute('aria-pressed', 'false');
   await expect(pin).toHaveAttribute('aria-label', 'Show 3D like this');
+  await expect(pin).toHaveAttribute('data-tip', 'Show 3D like this');
   // Turned and zoomed, then pinned: that is where 3D shows the map now.
   await page.evaluate(() => { const s = window.demo.card._scene; s.zoom(1.5); s.camera.position.x += 3; s.controls.update(); s.settling = true; });
   await expect.poll(async () => (await at()).pos[0]).not.toBeCloseTo(framed.pos[0], 1);
   await pin.click();
   await expect(pin).toHaveAttribute('aria-pressed', 'true');
-  await expect(pin).toHaveAttribute('aria-label', '3D frames the whole house again');
+  await expect(pin).toHaveAttribute('data-tip', '3D frames the whole house again');   // its tip says what a press does now
+  await expect(pin).toHaveAttribute('aria-label', 'Show 3D like this');             // its name is one, on or off
   const pinned = await at();
   // Moved away: no longer there; 3D goes back to it.
   await page.evaluate(() => { const s = window.demo.card._scene; s.camera.position.z += 4; s.controls.update(); s.settling = true; });
@@ -390,7 +392,8 @@ test('the pin saves where 3D shows the map, and the names of the rooms can be hi
   await expect(card.locator('.room').first()).toBeVisible();
   await names.click();
   await expect(names).toHaveAttribute('aria-pressed', 'false');
-  await expect(names).toHaveAttribute('aria-label', 'Show the rooms\' names');
+  await expect(names).toHaveAttribute('data-tip', 'Show the rooms\' names');
+  await expect(names).toHaveAttribute('aria-label', 'The rooms\' names');
   await expect(card.locator('.room').first()).toBeHidden();
   await page.reload();
   await page.waitForFunction(() => window.demo?.card?._map?.rooms && window.demo.card._scene?.robot.visible);
@@ -542,9 +545,14 @@ test('the cleaning settings: passes go with the task, arrow keys move along a ro
   const card = page.locator('dreame-vacuum-3d-card');
   await card.locator('[data-settings]').click();
   await card.locator('.opts [data-key="repeats"] [data-option="2"]').click();
-  // Arrow keys: from Standard to Strong, and it is the robot's setting.
+  // Arrow keys: from Standard to Strong, which is the robot's setting only once Enter picks it.
+  const sent = await page.evaluate(() => window.demo.calls.length);
   await card.locator('.opts [data-key="suction_level"] [data-option="standard"]').focus();
   await page.keyboard.press('ArrowRight');
+  await expect(card.locator('.opts [data-key="suction_level"] [data-option="strong"]')).toBeFocused();
+  await expect(card.locator('.opts [data-key="suction_level"] [aria-checked="true"]')).toHaveText('Standard');
+  expect(await page.evaluate(() => window.demo.calls.length)).toBe(sent);
+  await page.keyboard.press('Enter');
   await expect(card.locator('.opts [data-key="suction_level"] [aria-checked="true"]')).toHaveText('Strong');
   await expect(card.locator('.opts [data-key="suction_level"] [data-option="strong"]')).toBeFocused();
   // A zone's offer says what it will clean with.
@@ -2346,4 +2354,314 @@ test('view: "" is 3D, and another language closes the drawer that was in the las
   await expect(card.locator('.panel')).toBeHidden();
   await card.locator('[data-settings]').click();
   await expect(card.locator('.panel .msg')).toHaveText('Ajustes de limpieza');
+});
+
+// ---------- by keyboard, and for a screen reader ----------
+
+/** What the card has the keyboard on, by a selector it matches, or null. */
+const focused = (page, selector) => page.evaluate((sel) => !!window.demo.card.shadowRoot.activeElement?.matches(sel), selector);
+const press = async (page, ...keys) => { for (const k of keys) await page.keyboard.press(k); };
+const times = (n, key) => Array(n).fill(key);
+
+test('by keyboard: the arrows move the map, with Shift they turn it, + zooms, and it is kept where it is left', async ({ page }) => {
+  const errors = await open(page);
+  const card = page.locator('dreame-vacuum-3d-card'), map = card.locator('canvas');
+  const at = () => page.evaluate(() => { const { pos, target } = window.demo.card._scene.cameraAt(); return { pos, target, far: Math.hypot(...pos.map((v, i) => v - target[i])) }; });
+  await expect(map).toHaveAttribute('role', 'application');
+  await expect(map).toHaveAttribute('aria-label', /^Map of the house\. The arrows move it/);
+  await expect(card.locator('.keys')).toBeHidden();
+  await card.locator('[data-camera], [data-settings]').first().focus();
+  await press(page, 'Tab');
+  await expect(map).toBeFocused();   // after its tools
+  await expect(card.locator('.keys')).toBeVisible();
+  const first = await at();
+  await press(page, 'ArrowRight');
+  const moved = await at();
+  expect(moved.target[0]).toBeGreaterThan(first.target[0] + 0.1);
+  expect(moved.far).toBeCloseTo(first.far, 1);
+  await press(page, 'Shift+ArrowRight');
+  const turned = await at();
+  expect(turned.target).toEqual(moved.target);
+  expect(turned.pos[0]).toBeGreaterThan(moved.pos[0] + 0.1);
+  await press(page, '+');
+  expect((await at()).far).toBeLessThan(first.far * 0.9);
+  // As when a hand moves it: the next time the card shows it from there.
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('dreame-vacuum-3d:camera:')))).toBe(true);
+  // Following the robot, the arrows take the map from it.
+  await card.locator('[data-follow]').click();
+  await page.evaluate(() => window.demo.card._scene.focus());
+  await press(page, 'ArrowLeft');
+  await expect(card.locator('[data-follow]')).toHaveAttribute('aria-pressed', 'false');
+  // A mouse on the map asks for no help with the keys.
+  await map.click({ position: { x: 5, y: 200 } });
+  await expect(card.locator('.keys')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('by keyboard: a zone from corner to corner, and a spot, on the floor under a cursor', async ({ page }) => {
+  const errors = await open(page, '&house=flat&view=plan');
+  const card = page.locator('dreame-vacuum-3d-card'), said = card.locator('.said');
+  const cursor = () => page.evaluate(() => { const s = window.demo.card._scene; return { cursor: s.cursor, corner: s.corner, drawn: s.cursorGroup.children.length }; });
+  await card.locator('[data-zone]').focus();
+  await press(page, 'Enter');
+  expect(await focused(page, 'canvas')).toBe(true);   // on to the map, to draw
+  await expect(card.locator('canvas')).toHaveAttribute('aria-label', /Enter sets one corner, then the other\.$/);
+  await expect(card.locator('.places')).toBeHidden();
+  const start = await cursor();
+  expect(start.drawn).toBe(3);
+  await press(page, 'Enter');
+  await expect(said).toHaveText(/^From here: /);
+  await press(page, ...times(4, 'ArrowRight'), ...times(3, 'ArrowUp'), 'Shift+ArrowUp');
+  await expect(said).toHaveText(/^1 × 0\.8 m, /);
+  expect((await cursor()).cursor).toEqual([start.cursor[0] + 1000, start.cursor[1] + 800]);   // in Plan, the map's own axes
+  // Escape lets the corner go, and only then closes the drawer.
+  await press(page, 'Escape');
+  expect((await cursor()).corner).toBeNull();
+  await expect(card.locator('.panel')).toBeVisible();
+  await press(page, 'Enter', ...times(4, 'ArrowLeft'));
+  await press(page, 'Enter');   // no zone yet: it is a line
+  expect((await cursor()).corner).not.toBeNull();
+  await press(page, ...times(2, 'ArrowDown'), 'Enter');
+  await expect(card.locator('.panel .msg')).toHaveText('Zone of 1 × 0.5 m');
+  await expect(said).toHaveText('Zone of 1 × 0.5 m');
+  await press(page, 'Tab');   // the map, then the drawer
+  expect(await focused(page, '.panel button')).toBe(true);
+  await card.locator('.panel .clean').focus();
+  await press(page, 'Enter');
+  const { service, data } = await page.evaluate(() => window.demo.calls.at(-1));
+  expect(service).toBe('vacuum_clean_zone');
+  expect([data.zone[0][2] - data.zone[0][0], data.zone[0][3] - data.zone[0][1]]).toEqual([1000, 500]);
+  await press(page, 'Escape');
+  await expect(card.locator('.panel')).toBeHidden();
+  expect((await cursor()).drawn).toBe(0);
+  // A spot.
+  await card.locator('[data-point]').focus();
+  await press(page, 'Enter', 'ArrowUp', 'Enter');
+  await expect(card.locator('.panel .clean')).toHaveText('Clean around it');
+  expect(await page.evaluate(() => window.demo.card._point)).toEqual((await cursor()).cursor);
+  expect(errors).toEqual([]);
+});
+
+test('by keyboard: the cursor goes where the arrows point from any side, and the map goes after it', async ({ page }) => {
+  await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await card.locator('[data-zone]').focus();
+  await press(page, 'Enter');
+  // From four sides and between them: on the screen, right is to the right and up is up.
+  const ways = await page.evaluate(async () => {
+    const s = window.demo.card._scene, out = [];
+    const at = () => { s.camera.updateMatrixWorld(); return s._spot(s.cursor).project(s.camera); };
+    for (let turn = 0; turn < 8; turn++) {
+      const { target } = s.controls, a = 0.1 + (turn * Math.PI) / 4;
+      s.camera.position.set(target.x + 9 * Math.sin(a), target.y + 12, target.z + 9 * Math.cos(a));
+      s.controls.update();
+      s._centreCursor();
+      const from = at();
+      s._moveCursor([1, 0], 250);
+      const right = at();
+      s._moveCursor([0, 1], 250);
+      const up = at();
+      out.push([right.x > from.x, up.y > right.y]);
+    }
+    return out;
+  });
+  expect(ways).toEqual(Array(8).fill([true, true]));
+  // Off the screen, the map follows; at the map's edge it stops.
+  await page.evaluate(() => { const s = window.demo.card._scene; s.zoom(4); s._centreCursor(); });
+  const before = await page.evaluate(() => window.demo.card._scene.cameraAt().target);
+  await press(page, ...times(14, 'Shift+ArrowRight'), ...times(14, 'ArrowRight'));
+  await expect.poll(() => page.evaluate(([x, , z]) => { const { target } = window.demo.card._scene.cameraAt(); return Math.hypot(target[0] - x, target[2] - z); }, before)).toBeGreaterThan(1);
+  const [cursor, grid] = await page.evaluate(() => { const s = window.demo.card._scene; for (let i = 0; i < 100; i++) s._moveCursor([1, 0], 250); return [s.cursor, s.map.grid]; });
+  expect(cursor[0]).toBeGreaterThanOrEqual(grid.left);
+  expect(cursor[0]).toBeLessThanOrEqual(grid.left + grid.width * grid.size);
+});
+
+test('by keyboard: a virtual wall from end to end, and what is there picked with two Enters', async ({ page }) => {
+  const errors = await open(page, '&house=flat&view=plan');
+  const card = page.locator('dreame-vacuum-3d-card'), msg = card.locator('.panel .msg');
+  await card.locator('[data-restrict]').focus();
+  await press(page, 'Enter');
+  expect(await focused(page, 'canvas')).toBe(true);
+  const wall = card.locator('.panel [data-kind="wall"]');
+  await wall.focus();
+  await press(page, 'Enter');
+  await expect(wall).toBeFocused();   // the same button still, pressed
+  await expect(wall).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.locator('canvas')).toHaveAttribute('aria-label', /one end, then the other\. Enter twice on the same spot/);
+  await page.evaluate(() => window.demo.card._scene.focus());
+  await press(page, 'Enter', ...times(4, 'ArrowRight'), 'Enter');
+  const last = await page.evaluate(() => window.demo.card._restrict.draft.walls.at(-1));
+  expect([Math.abs(last[2] - last[0]), last[3] - last[1]]).toEqual([1000, 0]);
+  await press(page, 'Enter', 'Enter');   // on the wall's end: that wall
+  await expect(msg).toHaveText('Virtual wall picked');
+  expect(errors).toEqual([]);
+});
+
+test('the rooms and what the robot found, as a list: one Tab stop after the map, picked with Enter', async ({ page }) => {
+  const errors = await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), places = card.locator('.places');
+  await sendMap(page, { obstacles: [{ x: 1000, y: 1000, type: 'shoes', confidence: 90, photo: 'one', source: 'camera' }, { x: 1500, y: 1000, type: 'sock' }] });
+  const rooms = await page.evaluate(() => Object.values(window.demo.card._map.rooms).map((r) => r.name));
+  await expect(places.locator('button')).toHaveCount(rooms.length + 1);   // the sock has nothing to offer
+  await expect(places).toHaveAttribute('aria-label', 'Rooms, and what the robot found');
+  await expect(places.locator('button').last()).toHaveText(/^👟Shoes/);
+  await page.evaluate(() => window.demo.card._scene.focus());
+  await press(page, 'Tab');
+  await expect(places.locator('button').first()).toBeFocused();
+  await press(page, 'ArrowRight', 'Enter');
+  await expect(places.locator('button').nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.locator('.panel .clean')).toHaveText(`Clean ${rooms[1]}`);
+  await expect(places.locator('button').nth(1)).toBeFocused();
+  // A new map leaves the focus where it was, and a map without that room sends it to the first.
+  await sendMap(page, { obstacles: [] });
+  await expect(places.locator('button')).toHaveCount(rooms.length);
+  await expect(places.locator('button').nth(1)).toBeFocused();
+  await press(page, 'End');
+  await expect(places.locator('button').last()).toBeFocused();
+  await press(page, 'Enter', 'Tab');
+  expect(await focused(page, '.panel button')).toBe(true);
+  await press(page, 'Escape');   // closes the drawer, and back to the room it came from
+  await expect(card.locator('.panel')).toBeHidden();
+  await expect(places.locator('button').last()).toBeFocused();
+  await expect(places.locator('[aria-pressed="true"]')).toHaveCount(0);
+  await press(page, 'Shift+Tab', 'Tab');
+  await expect(places.locator('button').last()).toBeFocused();   // its one Tab stop is where it was left
+  expect(errors).toEqual([]);
+});
+
+test('the focus stays in the card when what had it goes: a replay, Close, the camera, an answer on its way', async ({ page }) => {
+  await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), history = card.locator('[data-history]');
+  await history.focus();
+  await press(page, 'Enter');
+  await expect(card.locator('.panel')).toBeFocused();   // chosen with the keyboard: on to the drawer
+  await card.locator('.panel .list button:enabled').first().focus();
+  await press(page, 'Enter');
+  await expect(card.locator('.panel .cancel')).toHaveText('Live');
+  await expect(card.locator('.panel .cancel')).toBeFocused();
+  await press(page, 'Enter');
+  await expect(history).toBeFocused();
+  // The dock's button is off until the dock answers, and has the focus again then.
+  await card.locator('[data-station]').focus();
+  await press(page, 'Enter');
+  const empty = card.locator('.panel .list button').first();
+  await empty.focus();
+  await holdServices(page);
+  await press(page, 'Enter');
+  await expect(empty).toBeDisabled();
+  await page.waitForTimeout(200);
+  await answer(page);
+  await expect(empty).toBeFocused();
+  // Cleaning a room: the button that started it goes, Close is there.
+  await press(page, 'Escape');
+  await expect(card.locator('[data-station]')).toBeFocused();
+  // A click elsewhere on the page meanwhile keeps its place.
+  await card.locator('.places button').first().focus();
+  await press(page, 'Enter');
+  await card.locator('.panel .clean').focus();
+  await holdServices(page);
+  await press(page, 'Enter');
+  await page.locator('.controls button').first().focus();
+  await answer(page);
+  await expect(card.locator('.panel .clean')).toBeHidden();
+  await expect(page.locator('.controls button').first()).toBeFocused();
+});
+
+test('the camera by keyboard: Escape makes it small, then closes it, and the focus goes back to its button', async ({ page }) => {
+  await open(page, '&camera');
+  const card = page.locator('dreame-vacuum-3d-card'), button = card.locator('[data-camera]'), cam = card.locator('.cam');
+  await button.focus();
+  await press(page, 'Enter');
+  await expect(cam).toBeVisible();
+  await expect(cam.locator('canvas').first()).toHaveAttribute('role', 'img');
+  await expect(cam.locator('[data-cam="close"]')).toHaveAttribute('title', 'Close');
+  await cam.locator('[data-cam="expand"]').focus();
+  await press(page, 'Enter');
+  await expect(cam).toHaveAttribute('data-expanded', 'true');
+  await press(page, 'Escape');
+  await expect(cam).toHaveAttribute('data-expanded', 'false');
+  await press(page, 'Escape');
+  await expect(cam).toBeHidden();
+  await expect(button).toBeFocused();
+  await press(page, 'Enter');
+  await cam.locator('[data-cam="close"]').focus();
+  await press(page, 'Enter');
+  await expect(button).toBeFocused();
+});
+
+test('what the drawer says is read out: a region that is always there, and empty with nothing open', async ({ page }) => {
+  await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), said = card.locator('.said');
+  await expect(said).toHaveAttribute('role', 'status');
+  await expect(said).toHaveText('');
+  await card.locator('[data-history]').click();
+  await expect(said).toHaveText('Last cleanings: tap one to watch it again');
+  await card.locator('.panel .cancel').click();
+  await expect(said).toHaveText('');
+  // What the AI makes of a photo, once it has looked.
+  await sendMap(page, { obstacles: [{ x: 1000, y: 1000, type: 'shoes', photo: 'one' }] });
+  await card.locator('.places button').last().evaluate((b) => b.click());
+  await expect(card.locator('.panel .ai')).not.toHaveText('Looking at the photo…');
+  await expect(said).toHaveText(new RegExp(`^${await card.locator('.panel .ai b').first().textContent()}`));
+});
+
+for (const theme of ['light', 'dark']) {
+  test(`every word of the card can be read on what is under it, ${theme}`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });   // no colour half-way to another
+    await open(page, `&house=flat&theme=${theme}`);
+    const card = page.locator('dreame-vacuum-3d-card');
+    await sendMap(page, { obstacles: [{ x: 1000, y: 1000, type: 'pet_waste' }, { x: 2500, y: 1500, type: 'shoes' }] });
+    /** Those of `selectors` that show and stand out less than WCAG AA asks (4.5 to 1; 3 the icons), over what is painted under them. */
+    const faint = (selectors) => page.evaluate((selectors) => {
+      const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+      const paint = (color) => { c.fillStyle = color; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data]; };
+      const light = (p) => p.slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((l, v, i) => l + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const root = window.demo.card.shadowRoot, out = [];
+      for (const sel of selectors) {
+        const all = [...root.querySelectorAll(sel)].filter((el) => el.getClientRects().length && !el.closest(':disabled'));
+        if (!all.length) out.push(`${sel}: none`);
+        for (const el of all) {
+          const under = [];
+          for (let e = el; e && e !== root; e = e.parentElement) under.unshift(getComputedStyle(e).backgroundColor);
+          paint(getComputedStyle(document.documentElement).getPropertyValue('--card-background-color'));
+          let bg;
+          for (const color of under) bg = paint(color);
+          const fg = paint(getComputedStyle(el).color), [a, b] = [light(bg), light(fg)].sort((x, y) => y - x);
+          const ratio = (a + 0.05) / (b + 0.05), need = el.querySelector('svg') && !el.textContent.trim() ? 3 : 4.5;
+          if (ratio < need) out.push(`${sel} "${el.textContent.trim().slice(0, 20)}": ${ratio.toFixed(2)}`);
+        }
+      }
+      return out;
+    }, selectors);
+    expect(await faint(['.title', '.head .chip', '.ctl button', '.views button', '.zoom button', '.tools button', '.room', '.room[data-current="true"]', '.thing', '.thing[data-warn="true"]', '.routines button'])).toEqual([]);
+    await card.locator('[data-history]').click();
+    await expect(card.locator('.panel .list button').first()).toBeVisible();
+    await card.locator('.coverage').click();
+    await expect(card.locator('.coverage')).toHaveAttribute('aria-pressed', 'true');
+    expect(await faint(['.panel .msg', '.panel .list button:enabled .when', '.panel .list .what', '.coverage', '.cancel'])).toEqual([]);
+    await card.locator('[data-settings]').click();
+    expect(await faint(['.opts .name', '.opts .row button:enabled'])).toEqual([]);
+    await page.evaluate(() => { const { card } = window.demo; card._pick(Object.keys(card._map.rooms)[0]); });
+    await page.evaluate(() => { const { msg } = window.demo.card._els; msg.dataset.error = 'true'; msg.textContent = 'It did not go'; });
+    expect(await faint(['.panel .msg', '.panel .primary', '.panel .second', '.panel .tune'])).toEqual([]);
+  });
+}
+
+test('less motion: the map does not glide on, and nothing on it moves for show', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page, '&house=flat');
+  await page.evaluate(() => { const { sim, card } = window.demo; sim.clean(Object.keys(card._map.rooms).map(Number)); });
+  await run(page, 20);
+  const seen = () => page.evaluate(() => {
+    const s = window.demo.card._scene, { ring, brushes } = s.robot.userData;
+    return { damping: s.controls.enableDamping, specks: s.effects.specks.visible, ring: ring.scale.x, brush: brushes[0].rotation.y, cleaning: ring.visible };
+  });
+  await expect.poll(async () => (await seen()).cleaning).toBe(true);
+  const first = await seen();
+  expect(first).toMatchObject({ damping: false, specks: false, ring: 1 });
+  await page.waitForTimeout(400);
+  expect(await seen()).toEqual(first);
+  // Follow goes there at once.
+  await page.locator('dreame-vacuum-3d-card [data-follow]').click();
+  await expect.poll(() => page.evaluate(() => window.demo.card._scene.tween)).toBeNull();
 });

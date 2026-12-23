@@ -21,8 +21,10 @@ const LEVELS = 8;             // drying is drawn in this many steps, each one a 
 const SPECKS = 48;
 
 export class FloorEffects {
-  constructor(renderer, robot) {
+  /** calm: whether the person asked for less motion (a media query): no specks then. */
+  constructor(renderer, robot, calm = { matches: false }) {
     this.renderer = renderer;
+    this.calm = calm;
     this.group = new Group();
     this.robot = robot;
     this.dryMs = 10 * 60000;
@@ -318,7 +320,7 @@ export class FloorEffects {
       this.drawnAt = busy ? now : Infinity;   // nothing wet or glinting: wait for the next map
       if (drew) changed = true;
     }
-    const sucking = this.cleaning && vacuums(this.mode) && this.shown.dust;
+    const sucking = this.cleaning && vacuums(this.mode) && this.shown.dust && !this.calm.matches;
     this.specks.visible = sucking;
     if (sucking) {
       moveSpecks(this.specks, now);
