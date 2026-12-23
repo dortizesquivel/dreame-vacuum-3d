@@ -2,6 +2,12 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.9.0 - 2026-12-23
+
+- fix(card): one wall and two walls, clearer Spanish, and a README to find things in (#79) (b60b0f7)
+- feat(card): the map by keyboard, words that can be read, and a card a screen reader can follow (#78) (9f44092)
+- fix: late answers, maps without a dock and other odd cases leave the card and the AI right (#77) (9d790fc)
+
 ## v0.8.1 - 2026-12-23
 
 - fix(card): on small cards nothing covers the buttons, and a model that fails leaves the robot's map (#76) (615c4c6)
