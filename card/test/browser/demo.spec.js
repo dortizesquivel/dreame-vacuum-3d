@@ -2687,6 +2687,10 @@ test('in Spanish: one wall, two walls; the plan and the 3D by their names; a pho
   }, rooms);
   expect(await title(['Nada'])).toBe('No está en el mapa: Nada');
   expect(await title(['Nada', 'Tampoco'])).toBe('No están en el mapa: Nada, Tampoco');
+  await page.evaluate(() => {
+    const { card } = window.demo, ws = card._hass.callWS, dot = document.createElement('canvas').toDataURL();
+    card._hass = { ...card._hass, callWS: async (m) => (m.path?.includes('/obstacle_photo/') ? { path: dot } : ws(m)) };
+  });
   await sendMap(page, { obstacles: [{ x: 1000, y: 1000, type: 'pet_waste', photo: 'one' }] });
   await card.locator('.panel .cancel').click();
   await card.locator('.places button').last().evaluate((b) => b.click());
