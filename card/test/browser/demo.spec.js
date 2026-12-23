@@ -1406,11 +1406,15 @@ test('every settings row with something to pick can be reached with Tab', async 
   await card.locator('[data-settings]').click();
   await card.locator('[data-settings]').focus();
   const reached = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 6; i++) {
     await page.keyboard.press('Tab');
-    reached.push(await page.evaluate(() => window.demo.card.shadowRoot.activeElement?.closest('[data-key]')?.dataset.key));
+    reached.push(await page.evaluate(() => {
+      const at = window.demo.card.shadowRoot.activeElement;
+      return at?.closest('[data-key]')?.dataset.key ?? at?.closest('canvas, .places')?.nodeName;
+    }));
   }
-  expect(reached).toEqual(['cleaning_mode', 'suction_level', 'water_volume', 'repeats']);
+  // The map and its list are on the way, one stop each.
+  expect(reached).toEqual(['CANVAS', 'DIV', 'cleaning_mode', 'suction_level', 'water_volume', 'repeats']);
 });
 
 test('Close stays Close when the view changes behind the panel', async ({ page }) => {
