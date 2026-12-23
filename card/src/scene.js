@@ -1460,6 +1460,7 @@ export class VacuumScene {
   _keys(on) {
     if (!on) this._dropCorner();
     this.keyed = on;
+    this.renderer.domElement.dataset.keys = String(on);
     this._drawCursor();
   }
 
@@ -1476,7 +1477,7 @@ export class VacuumScene {
     }
     const arrow = ARROWS[key];
     if (this.drawing) {
-      this.keyed = true;
+      if (!this.keyed) this._keys(true);   // a mouse had it, and the focus is still there
       if (arrow) this._moveCursor(arrow, shiftKey ? CURSOR_FINE : CURSOR_STEP);
       else if (key === 'Enter' || key === ' ') this._set();
       else return false;

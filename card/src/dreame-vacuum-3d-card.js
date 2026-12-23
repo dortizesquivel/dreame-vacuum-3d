@@ -82,7 +82,8 @@ const STRINGS = {
     downloadFrames: "Download the robot's floor plan and its camera's frames, for a 3D model (zip)",
     clean: 'Clean {room}', cancel: 'Cancel', close: 'Close', started: 'Cleaning {room}', failed: 'Could not start: {error}',
     zoomIn: 'Zoom in', zoomOut: 'Zoom out', full: 'Full screen', unfull: 'Leave full screen', walls: 'Wall height', furniture: 'Furniture height',
-    pin: 'Show {view} like this', unpin: '{view} frames the whole house again', labelsOn: 'Show the rooms\' names', labelsOff: 'Hide the rooms\' names', missing: 'Not on the map: {rooms}',
+    pin3d: 'Show 3D like this', pinPlan: 'Show Plan like this',
+    unpin3d: '3D frames the whole house again', unpinPlan: 'Plan frames the whole house again', labelsOn: 'Show the rooms\' names', labelsOff: 'Hide the rooms\' names', missing: 'Not on the map: {rooms}',
     start: 'Start', pause: 'Pause', dock: 'Back to the dock', commandFailed: 'The robot did not take it: {error}',
     zone: 'Draw zones to clean', drawZone: 'Drag on the floor to draw a zone; draw more to clean them all', zoneSize: 'Zone of {w} × {h} m',
     cleanZone: 'Clean the zone', theZone: 'the zone', zones: '{n} zones: {sizes}', cleanZones: 'Clean {n} zones', theZones: '{n} zones',
@@ -92,7 +93,7 @@ const STRINGS = {
     aiSeenHere: 'Seen here {when}', aiUnder: 'under furniture', aiFrameOf: 'What the robot saw in {room}',
     restrict: 'No-go zones and virtual walls', no_go: 'No-go zone', no_mop: 'No-mop zone', wall: 'Virtual wall',
     drawRestrict: 'Drag on the floor to draw a {kind}; tap one to delete it',
-    restrictCount: '{no_go} no-go, {no_mop} no-mop, {walls} walls', restrictPicked: '{kind} picked',
+    count_no_go: ['{n} no-go', '{n} no-go'], count_no_mop: ['{n} no-mop', '{n} no-mop'], count_walls: ['{n} wall', '{n} walls'], restrictPicked: '{kind} picked',
     deleteIt: 'Delete', save: 'Save to the robot', saved: 'Saved: the robot keeps to them now', undoChange: 'Undo',
     saveFailed: 'Could not save them: {error}',
     merge: 'Merge them', mergeHow: '{a} and {b} become one room, {a}', split: 'Split it',
@@ -133,7 +134,8 @@ const STRINGS = {
     downloadFrames: 'Descargar el plano del robot y las fotos de su cámara, para un modelo 3D (zip)',
     clean: 'Limpiar {room}', cancel: 'Cancelar', close: 'Cerrar', started: 'Limpiando {room}', failed: 'No se pudo empezar: {error}',
     zoomIn: 'Acercar', zoomOut: 'Alejar', full: 'Pantalla completa', unfull: 'Salir de pantalla completa', walls: 'Altura de las paredes', furniture: 'Altura de los muebles',
-    pin: 'Que {view} se vea así', unpin: 'Que {view} vuelva a mostrar toda la casa', labelsOn: 'Mostrar los nombres de los cuartos', labelsOff: 'Ocultar los nombres de los cuartos', missing: 'No están en el mapa: {rooms}',
+    pin3d: 'Que el 3D se vea así', pinPlan: 'Que el plano se vea así',
+    unpin3d: 'Que el 3D vuelva a mostrar toda la casa', unpinPlan: 'Que el plano vuelva a mostrar toda la casa', labelsOn: 'Mostrar los nombres de los cuartos', labelsOff: 'Ocultar los nombres de los cuartos', missing: ['No está en el mapa: {rooms}', 'No están en el mapa: {rooms}'],
     start: 'Empezar', pause: 'Pausar', dock: 'Volver a la base', commandFailed: 'El robot no lo aceptó: {error}',
     zone: 'Dibujar zonas para limpiar', drawZone: 'Arrastra sobre el suelo para dibujar una zona; dibuja más para limpiarlas todas', zoneSize: 'Zona de {w} × {h} m',
     cleanZone: 'Limpiar la zona', theZone: 'la zona', zones: '{n} zonas: {sizes}', cleanZones: 'Limpiar {n} zonas', theZones: '{n} zonas',
@@ -143,7 +145,7 @@ const STRINGS = {
     aiSeenHere: 'Visto aquí {when}', aiUnder: 'bajo un mueble', aiFrameOf: 'Lo que vio el robot en {room}',
     restrict: 'Zonas prohibidas y paredes virtuales', no_go: 'Zona prohibida', no_mop: 'Zona sin fregar', wall: 'Pared virtual',
     drawRestrict: 'Arrastra en el suelo para dibujar: {kind}; toca una para borrarla',
-    restrictCount: '{no_go} prohibidas, {no_mop} sin fregar, {walls} paredes', restrictPicked: '{kind} seleccionada',
+    count_no_go: ['{n} prohibida', '{n} prohibidas'], count_no_mop: ['{n} sin fregar', '{n} sin fregar'], count_walls: ['{n} pared', '{n} paredes'], restrictPicked: '{kind} seleccionada',
     deleteIt: 'Borrar', save: 'Guardar en el robot', saved: 'Guardado: el robot ya las respeta', undoChange: 'Deshacer',
     saveFailed: 'No se han podido guardar: {error}',
     merge: 'Unirlas', mergeHow: '{a} y {b} pasan a ser una sola habitación, {a}', split: 'Dividirla',
@@ -352,7 +354,7 @@ const STYLE = `
     max-width: min(420px, calc(100% - 20px)); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.35;
     text-align: center; color: var(--dv-surface); background: var(--primary-text-color); box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
     pointer-events: none; visibility: hidden; }
-  canvas:focus-visible + .keys { visibility: visible; }
+  canvas[data-keys="true"] + .keys { visibility: visible; }
   .places { top: 10px; left: 10px; right: 10px; z-index: 6; flex-wrap: wrap; max-height: calc(100% - 20px); overflow-y: auto;
     background: var(--dv-surface); }
   .places:not(:focus-within) { clip-path: inset(50%); pointer-events: none; }
@@ -608,7 +610,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._themes = hass.themes;
       this._chosenTheme = hass.selectedTheme;
       this._applyTheme();
-      if (!first) requestAnimationFrame(() => this._applyTheme());   // the page may take its new colours just after saying so
+      requestAnimationFrame(() => this._applyTheme());   // the page may take its colours just after saying so
     }
     this._subscribe();
     this._scene?.setLanguage(this._lang());
@@ -629,7 +631,7 @@ class DreameVacuum3DCard extends HTMLElement {
 
   connectedCallback() {
     if (this._full) this._cover();   // the dashboard moved the card while full screen: it stays so
-    if (this._root && this._hass) this._applyTheme();   // off the page it has no colours to read
+    if (this._root && this._hass) this._applyTheme();
     this._mountScene();
     if (this._noWebgl) this._camera?.setOnScreen(true);   // else the scene's IntersectionObserver says so
     if (this._hass) this._subscribe();
@@ -696,9 +698,10 @@ class DreameVacuum3DCard extends HTMLElement {
     return (this._hass?.locale?.language ?? this._hass?.language ?? 'en').split('-')[0];
   }
 
+  /** The card's words for `key`, with its {vars}; those with a form for one and another for more go by `vars.n`. */
   _t(key, vars = {}) {
-    const lang = this._lang();
-    const text = (STRINGS[lang] ?? STRINGS.en)[key] ?? STRINGS.en[key];
+    const said = (STRINGS[this._lang()] ?? STRINGS.en)[key] ?? STRINGS.en[key];
+    const text = Array.isArray(said) ? said[vars.n === 1 ? 0 : 1] : said;
     return text.replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? '');
   }
 
@@ -1139,6 +1142,7 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   _applyTheme() {
+    if (!this.isConnected) return;   // off the page there are no colours to read: once on it again
     const theme = readTheme(this, !!this._hass.themes?.darkMode);
     for (const [name, color] of Object.entries(readableColors(theme))) this.style.setProperty(name, color);
     this._scene?.setTheme(theme);
@@ -1153,11 +1157,11 @@ class DreameVacuum3DCard extends HTMLElement {
     r.querySelector('[data-follow]').setAttribute('aria-pressed', String(!!this._follow));
     // The pin: pressed where the view's saved place is. Its name, like the names' button's, stays the same, since a screen
     // reader says whether it is pressed; its tip says what a press does there.
-    const pin = r.querySelector('[data-pin]'), s = this._scene, view = this._t(s?.view === 'plan' ? 'plan' : 'view3d');
+    const pin = r.querySelector('[data-pin]'), s = this._scene, view = s?.view === 'plan' ? 'Plan' : '3d';
     const pinned = !!s && !this._follow && s.isAt(s.homes[s.view]);
     pin.setAttribute('aria-pressed', String(pinned));
-    pin.setAttribute('aria-label', this._t('pin', { view }));
-    pin.dataset.tip = this._t(pinned ? 'unpin' : 'pin', { view });
+    pin.setAttribute('aria-label', this._t(`pin${view}`));
+    pin.dataset.tip = this._t(`${pinned ? 'unpin' : 'pin'}${view}`);
     pin.disabled = !!this._follow;
     const names = r.querySelector('[data-labels]'), shown = this._labels();
     names.setAttribute('aria-pressed', String(shown));
@@ -1538,7 +1542,8 @@ class DreameVacuum3DCard extends HTMLElement {
       const ids = routineRooms(this._map?.rooms, r.rooms);
       b.textContent = r.name || r.rooms.map((x, i) => rooms[ids[i]]?.name ?? x).join(' + ');
       b.disabled = !this._map || ids.includes(null);
-      b.title = b.disabled && this._map ? this._t('missing', { rooms: r.rooms.filter((_, i) => ids[i] == null).join(', ') }) : '';
+      const missing = r.rooms.filter((_, i) => ids[i] == null);
+      b.title = b.disabled && this._map ? this._t('missing', { n: missing.length, rooms: missing.join(', ') }) : '';
     });
   }
 
@@ -1709,7 +1714,7 @@ class DreameVacuum3DCard extends HTMLElement {
       b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
     }
     this._labelMap();
-    const count = this._t('restrictCount', { no_go: draft.no_go.length, no_mop: draft.no_mop.length, walls: draft.walls.length });
+    const count = ['no_go', 'no_mop', 'walls'].map((k) => this._t(`count_${k}`, { n: draft[k].length })).join(', ');
     msg.dataset.error = 'false';
     const name = picked && this._t(picked.kind === 'walls' ? 'wall' : picked.kind);
     msg.textContent = r.saved ? this._t('saved') : picked ? this._t('restrictPicked', { kind: name })
@@ -1795,7 +1800,7 @@ class DreameVacuum3DCard extends HTMLElement {
     clean.textContent = this._t(o.ignored ? 'avoid' : 'ignore');
     this._obstacle = o;
     if (o.photo) {
-      this._showPhoto(o, name);
+      this._showPhoto(o);
       this._describe(o);
     }
   }
@@ -1864,14 +1869,14 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   /** The photo the robot took of an obstacle, through Home Assistant (it stays on the robot); nothing if there is none. */
-  async _showPhoto(o, name) {
+  async _showPhoto(o) {
     const seq = this._seq, photo = this._els.photo;
     try {
       const { path } = await this._hass.callWS({
         type: 'auth/sign_path', path: `/api/${DOMAIN}/obstacle_photo/${this._config.entity}/${encodeURIComponent(o.photo)}`, expires: 60,
       });
       if (seq !== this._seq || this._obstacle !== o) return;   // another tap since
-      photo.alt = this._t('photoOf', { thing: name });
+      photo.alt = this._t('photoOf', { thing: thingName(o.type, this._lang()) });
       photo.src = path;
       photo.hidden = false;
     } catch { /* no photo: the drawer says what to do about it all the same */ }
