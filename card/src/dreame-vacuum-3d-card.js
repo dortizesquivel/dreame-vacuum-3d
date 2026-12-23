@@ -352,7 +352,7 @@ const STYLE = `
     max-width: min(420px, calc(100% - 20px)); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.35;
     text-align: center; color: var(--dv-surface); background: var(--primary-text-color); box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
     pointer-events: none; visibility: hidden; }
-  canvas:focus-visible + .keys { visibility: visible; }
+  canvas[data-keys="true"] + .keys { visibility: visible; }
   .places { top: 10px; left: 10px; right: 10px; z-index: 6; flex-wrap: wrap; max-height: calc(100% - 20px); overflow-y: auto;
     background: var(--dv-surface); }
   .places:not(:focus-within) { clip-path: inset(50%); pointer-events: none; }
@@ -608,7 +608,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._themes = hass.themes;
       this._chosenTheme = hass.selectedTheme;
       this._applyTheme();
-      if (!first) requestAnimationFrame(() => this._applyTheme());   // the page may take its new colours just after saying so
+      requestAnimationFrame(() => this._applyTheme());   // the page may take its colours just after saying so
     }
     this._subscribe();
     this._scene?.setLanguage(this._lang());
@@ -629,7 +629,7 @@ class DreameVacuum3DCard extends HTMLElement {
 
   connectedCallback() {
     if (this._full) this._cover();   // the dashboard moved the card while full screen: it stays so
-    if (this._root && this._hass) this._applyTheme();   // off the page it has no colours to read
+    if (this._root && this._hass) this._applyTheme();
     this._mountScene();
     if (this._noWebgl) this._camera?.setOnScreen(true);   // else the scene's IntersectionObserver says so
     if (this._hass) this._subscribe();
@@ -1139,6 +1139,7 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   _applyTheme() {
+    if (!this.isConnected) return;   // off the page there are no colours to read: once on it again
     const theme = readTheme(this, !!this._hass.themes?.darkMode);
     for (const [name, color] of Object.entries(readableColors(theme))) this.style.setProperty(name, color);
     this._scene?.setTheme(theme);

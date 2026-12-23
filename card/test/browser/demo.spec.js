@@ -2559,8 +2559,7 @@ test('the focus stays in the card when what had it goes: a replay, Close, the ca
   await card.locator('.places button').first().focus();
   await press(page, 'Enter');
   await card.locator('.panel .clean').focus();
-  await holdServices(page);
-  await press(page, 'Enter');
+  await press(page, 'Enter');   // held too
   await page.locator('.controls button').first().focus();
   await answer(page);
   await expect(card.locator('.panel .clean')).toBeHidden();
@@ -2599,10 +2598,13 @@ test('what the drawer says is read out: a region that is always there, and empty
   await card.locator('.panel .cancel').click();
   await expect(said).toHaveText('');
   // What the AI makes of a photo, once it has looked.
+  await page.evaluate(() => {
+    const { card } = window.demo, ws = card._hass.callWS;
+    card._hass = { ...card._hass, callWS: async (m) => (m.type.endsWith('/ai/obstacle') ? { thing: 'Slippers', description: 'by the sofa', pick_up: true } : ws(m)) };
+  });
   await sendMap(page, { obstacles: [{ x: 1000, y: 1000, type: 'shoes', photo: 'one' }] });
   await card.locator('.places button').last().evaluate((b) => b.click());
-  await expect(card.locator('.panel .ai')).not.toHaveText('Looking at the photo…');
-  await expect(said).toHaveText(new RegExp(`^${await card.locator('.panel .ai b').first().textContent()}`));
+  await expect(said).toHaveText('Slippers — by the sofa. to pick up');
 });
 
 for (const theme of ['light', 'dark']) {
