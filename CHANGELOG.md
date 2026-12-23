@@ -2,6 +2,11 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.8.1 - 2026-12-23
+
+- fix(card): on small cards nothing covers the buttons, and a model that fails leaves the robot's map (#76) (615c4c6)
+- test: the X10+ dump tells nothing of a home (#75) (a20ecbc)
+
 ## v0.8.0 - 2026-12-22
 
 - feat(card): the model's walls and its furniture are lowered each with its own slider (#74) (92ac4a9)
