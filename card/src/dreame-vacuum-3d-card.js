@@ -2173,6 +2173,7 @@ class DreameVacuum3DCard extends HTMLElement {
 
   /** A room merged, split or gone from the robot's map can't be cleaned: it is no longer picked. */
   _dropLostRooms() {
+    if (this._editing) return;   // the card asked for it: the answer says what the panel does
     const picked = this._picked ?? [], left = picked.filter((r) => this._map.rooms?.[r]);
     if (left.length < picked.length) this._keepPicked(this._split ? [] : left);
   }
@@ -2234,6 +2235,7 @@ class DreameVacuum3DCard extends HTMLElement {
   async _roomEdit(service, data) {
     const { msg, clean, second } = this._els, seq = this._seq;
     clean.disabled = second.disabled = true;
+    this._editing = true;
     try {
       await this._hass.callService(DOMAIN, service, data, { entity_id: this._config.entity });
       if (seq === this._seq) this._pick(null);
@@ -2242,6 +2244,9 @@ class DreameVacuum3DCard extends HTMLElement {
       msg.dataset.error = 'true';
       msg.textContent = this._t('editFailed', { error: err?.message ?? String(err) });
       clean.disabled = second.disabled = false;
+    } finally {
+      this._editing = false;
+      this._dropLostRooms();
     }
   }
 
