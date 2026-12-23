@@ -1806,7 +1806,7 @@ test('editing them in the card: draw a zone and a wall, delete one by tapping it
   await button.click();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
   await expect(card.locator('.panel .kinds button')).toHaveText(['No-go zone', 'No-mop zone', 'Virtual wall']);
-  await expect(card.locator('.panel .msg')).toContainText('1 no-go, 1 no-mop, 1 walls');
+  await expect(card.locator('.panel .msg')).toContainText('1 no-go, 1 no-mop, 1 wall');
   await expect(card.locator('.panel .clean')).toBeHidden();   // nothing changed yet
 
   // A drag in the middle of the floor draws a no-go zone (the kind picked first).
@@ -1819,7 +1819,7 @@ test('editing them in the card: draw a zone and a wall, delete one by tapping it
     await page.mouse.up();
   };
   await drag(0, 0);
-  await expect(card.locator('.panel .msg')).toContainText('2 no-go, 1 no-mop, 1 walls');
+  await expect(card.locator('.panel .msg')).toContainText('2 no-go, 1 no-mop, 1 wall');
   await expect(card.locator('.panel .clean')).toHaveText('Save to the robot');
 
   // A wall: a drag draws a line from where it starts to where it ends.
@@ -1862,7 +1862,7 @@ test('Cancel drops what was drawn, and a robot without them has no button', asyn
   const card = page.locator('dreame-vacuum-3d-card');
   await card.locator('[data-restrict]').click();
   await page.evaluate(() => window.demo.card._addRestriction('no_mop', [0, 0, 1000, 1000]));
-  await expect(card.locator('.panel .msg')).toContainText('1 no-go, 2 no-mop, 1 walls');
+  await expect(card.locator('.panel .msg')).toContainText('1 no-go, 2 no-mop, 1 wall');
   await card.locator('.panel .cancel').click();
   expect(await page.evaluate(() => window.demo.card._map.restrictions.no_mop.length)).toBe(1);
   expect(await page.evaluate(() => window.demo.calls.filter((c) => c.service === 'vacuum_set_restricted_zone'))).toEqual([]);
@@ -1882,7 +1882,7 @@ test('an obstacle\'s photo: a tap on its tag shows the picture the robot took, a
   await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
   const photo = card.locator('.panel .photo');
   await expect(photo).toBeVisible();
-  await expect(photo).toHaveAttribute('alt', `The robot's photo of the ${name}`);
+  await expect(photo).toHaveAttribute('alt', `The robot's photo of the ${name.replace(/^\S+ /, '')}`);
   // A picture, not one flat colour: the demo draws the house from in front of the obstacle.
   const colours = await photo.evaluate(async (img) => {
     await img.decode();
@@ -1909,7 +1909,7 @@ test('an obstacle\'s photo: a tap on its tag shows the picture the robot took, a
   const again = await tagAgain.boundingBox();
   await page.mouse.click(again.x + again.width / 2, again.y + again.height / 2);
   await expect(photo).toBeVisible();
-  await expect(photo).toHaveAttribute('alt', `The robot's photo of the ${name}`);
+  await expect(photo).toHaveAttribute('alt', `The robot's photo of the ${name.replace(/^\S+ /, '')}`);
   await expect(card.locator('.panel .clean')).toBeHidden();
   await card.locator('.panel .cancel').click();
   // Each obstacle shows its own photo.
@@ -2674,4 +2674,31 @@ test('less motion: the map does not glide on, and nothing on it moves for show',
   // Follow goes there at once.
   await page.locator('dreame-vacuum-3d-card [data-follow]').click();
   await expect.poll(() => page.evaluate(() => window.demo.card._scene.tween)).toBeNull();
+});
+
+test('in Spanish: one wall, two walls; the plan and the 3D by their names; a photo without its icon', async ({ page }) => {
+  await open(page, '&house=flat&view=plan&lang=es');
+  const card = page.locator('dreame-vacuum-3d-card'), msg = card.locator('.panel .msg');
+  await expect(card.locator('[data-pin]')).toHaveAttribute('aria-label', 'Que el plano se vea así');
+  await card.locator('[data-restrict]').click();
+  await expect(msg).toContainText('1 prohibida, 1 sin fregar, 1 pared');
+  await page.evaluate(() => { const { card } = window.demo; card._addRestriction('wall', [0, 0, 1000, 0]); card._addRestriction('no_go', [0, 0, 1000, 1000]); });
+  await expect(msg).toContainText('2 prohibidas, 1 sin fregar, 2 paredes');
+  // A routine with a room the map doesn't have.
+  const title = (rooms) => page.evaluate((rooms) => {
+    const { card } = window.demo;
+    card.setConfig({ ...card._config, model: undefined, routines: [{ rooms }] });
+    return card.shadowRoot.querySelector('[data-routine]').title;
+  }, rooms);
+  expect(await title(['Nada'])).toBe('No está en el mapa: Nada');
+  expect(await title(['Nada', 'Tampoco'])).toBe('No están en el mapa: Nada, Tampoco');
+  await page.evaluate(() => {
+    const { card } = window.demo, ws = card._hass.callWS, dot = document.createElement('canvas').toDataURL();
+    card._hass = { ...card._hass, callWS: async (m) => (m.path?.includes('/obstacle_photo/') ? { path: dot } : ws(m)) };
+  });
+  await sendMap(page, { obstacles: [{ x: 1000, y: 1000, type: 'pet_waste', photo: 'one' }] });
+  await card.locator('.panel .cancel').click();
+  await card.locator('.places button').last().evaluate((b) => b.click());
+  await expect(msg).toHaveText('💩 Caca de mascota: el robot lo evita');
+  await expect(card.locator('.panel .photo')).toHaveAttribute('alt', 'La foto que hizo el robot: Caca de mascota');
 });
