@@ -2161,3 +2161,189 @@ test('a model that does not load leaves the robot\'s own map, where the model wo
   await expect(card.locator('.heights')).toBeVisible();
   expect((await page.evaluate(() => window.demo.card._scene.mapGroup.children.length))).toBe(0);
 });
+
+/**
+ * From now on services answer only when `answer` says so, or fail then. The demo gives the card a new hass after each
+ * one: that one waits too. What they were asked, as it was then, is in demo.held.
+ */
+const holdServices = (page) => page.evaluate(() => {
+  const { card } = window.demo, held = window.demo.held = [], { set } = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(card), 'hass');
+  const slow = (hass) => ({ ...hass, callService: (...args) => new Promise((yes, no) => {
+    held.push({ data: structuredClone(args[2]), yes: () => yes(hass.callService(...args)), no });
+  }) });
+  Object.defineProperty(card, 'hass', { configurable: true, get: () => card._hass, set: (h) => { set.call(card, slow(h)); } });
+  card._hass = slow(card._hass);
+});
+const answer = (page, error = null) => page.evaluate(async (error) => {
+  for (const h of window.demo.held.splice(0)) if (error) h.no(new Error(error)); else h.yes();
+  await new Promise((r) => setTimeout(r, 50));
+}, error);
+
+/** A message of the map as it is now, but for `change`. */
+const sendMap = (page, change) => page.evaluate((change) => {
+  const { path, ...map } = window.demo.sim.message();
+  window.demo.card._onMap({ ...map, path, ...change });
+}, change);
+
+test('a cleaning whose path was not kept says so, and the list stays', async ({ page }) => {
+  const errors = await open(page, '&house=flat&lang=es');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await card.locator('[data-history]').click();
+  await card.locator('.panel .list button').first().waitFor();
+  for (const path of [[], [{ mode: 'vacuum', points: [[0, 0]] }]]) {   // called off at the dock
+    await page.evaluate((path) => {
+      const { card } = window.demo, ws = card._hass.callWS;
+      card._hass = { ...card._hass, callWS: async (m) => (m.type.endsWith('/path') ? { path, map_id: card._map.map_id, rooms: [] } : ws(m)) };
+    }, path);
+    await card.locator('.panel .list button').first().click();
+    await expect(card.locator('.panel .msg')).toHaveText('El robot no guardó el recorrido de esa limpieza');
+    await expect(card.locator('.panel .list')).toBeVisible();
+    expect(await page.evaluate(() => window.demo.card._replaying ?? null)).toBeNull();
+  }
+  await page.waitForTimeout(400);
+  expect(errors).toEqual([]);
+});
+
+test('another theme of the same kind recolours the scene too', async ({ page }) => {
+  await open(page);
+  const accent = () => page.evaluate(() => {
+    const s = window.demo.card._scene;
+    return [s.theme.accent, `#${s.robot.userData.ring.material.color.getHexString()}`];
+  });
+  expect(await accent()).toEqual(['#03a9f4', '#03a9f4']);
+  await page.evaluate(() => {   // Home Assistant says so first, and paints the page right after
+    const { card } = window.demo;
+    card.hass = { ...card._hass, themes: { darkMode: false, theme: 'red' } };
+    document.documentElement.style.setProperty('--primary-color', '#d81b60');
+  });
+  await expect.poll(accent).toEqual(['#d81b60', '#d81b60']);
+  // The same colours again draw nothing anew.
+  const same = await page.evaluate(() => {
+    const { card } = window.demo, before = card._scene.thingGroup.children[0];
+    card.hass = { ...card._hass, themes: { darkMode: false, theme: 'red' } };
+    return card._scene.thingGroup.children[0] === before;
+  });
+  expect(same).toBe(true);
+});
+
+test('a browser that keeps nothing: the pin, the names and the sliders work while the page is open', async ({ page }) => {
+  await page.addInitScript(() => {
+    for (const f of ['getItem', 'setItem', 'removeItem']) Storage.prototype[f] = () => { throw new DOMException('no', 'SecurityError'); };
+  });
+  const errors = await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card');
+  const names = card.locator('[data-labels]'), pin = card.locator('[data-pin]');
+  await names.click();
+  expect(await page.evaluate(() => window.demo.card._scene.showLabels)).toBe(false);
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await page.evaluate(() => {   // another page of the dashboard, and back
+    const { card } = window.demo, at = card.parentElement;
+    card.remove();
+    at.append(card);
+  });
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.demo.card._scene.showLabels)).toBe(false);
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await names.click();
+  expect(await page.evaluate(() => window.demo.card._scene.showLabels)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('a room that goes from the map while it is picked is no longer to clean', async ({ page }) => {
+  await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), clean = card.locator('.panel .clean');
+  const { ids, rooms } = await page.evaluate(() => ({ ids: Object.keys(window.demo.card._map.rooms), rooms: window.demo.card._map.rooms }));
+  for (const id of ids.slice(0, 2)) await page.evaluate((id) => window.demo.card._scene.onRoomTap(id), id);
+  await expect(clean).toHaveText('Clean 2 rooms');
+  const { [ids[0]]: gone, ...left } = rooms;
+  await sendMap(page, { rooms: left });
+  await expect(clean).toHaveText(`Clean ${rooms[ids[1]].name}`);
+  expect(await page.evaluate(() => window.demo.card._scene.selected)).toEqual([ids[1]]);
+  const { [ids[1]]: gone2, ...rest } = left;
+  await sendMap(page, { rooms: rest });
+  await expect(card.locator('.panel')).toBeHidden();
+  expect([gone.name, gone2.name].every(Boolean)).toBe(true);
+});
+
+test('an answer that comes late leaves alone what the panel shows by then', async ({ page }) => {
+  await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), msg = card.locator('.panel .msg'), clean = card.locator('.panel .clean');
+  const rooms = await page.evaluate(() => Object.keys(window.demo.card._map.rooms));
+  const tap = (id) => page.evaluate((id) => window.demo.card._scene.onRoomTap(id), id);
+  await holdServices(page);
+  await card.locator('[data-station]').click();
+  await card.locator('.panel .list button').first().click();
+  await card.locator('[data-settings]').click();
+  await answer(page);
+  await expect(msg).toHaveText('Cleaning settings');
+  await expect(msg).toHaveAttribute('data-error', 'false');
+
+  // Clean, and another room tapped before the robot says yes: that one is what is left to clean.
+  await card.locator('.panel .cancel').click();
+  await tap(rooms[0]);
+  await clean.click();
+  await tap(rooms[1]);
+  await expect(clean).toHaveText('Clean 2 rooms');
+  expect(await page.evaluate(() => window.demo.held.map((h) => h.data.segments))).toEqual([[Number(rooms[0])]]);
+  await answer(page);
+  const name = await page.evaluate((id) => window.demo.card._map.rooms[id].name, rooms[1]);
+  await expect(clean).toHaveText(`Clean ${name}`);
+  await expect(clean).toBeEnabled();
+
+  // A failure too: Home Assistant shows it by itself.
+  await card.locator('.panel .cancel').click();
+  await tap(rooms[0]);
+  await clean.click();
+  await card.locator('[data-settings]').click();
+  await answer(page, 'no answer');
+  await expect(msg).toHaveText('Cleaning settings');
+});
+
+test('a wall drawn while the others are being saved is still to save', async ({ page }) => {
+  await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card'), clean = card.locator('.panel .clean');
+  await card.locator('[data-restrict]').click();
+  const draw = (y) => page.evaluate((y) => window.demo.card._scene.onRestriction('wall', [0, y, 1000, y]), y);
+  await draw(0);
+  await holdServices(page);
+  await clean.click();
+  await draw(500);
+  const walls = await page.evaluate(() => [window.demo.held[0].data.walls.length, window.demo.card._restrict.draft.walls.length]);
+  expect(walls[1] - walls[0]).toBe(1);
+  await answer(page);
+  await expect(clean).toHaveText('Save to the robot');
+  await expect(clean).toBeEnabled();
+  await card.locator('.panel .undo').click();   // back to what the robot has
+  await expect(clean).toBeHidden();
+});
+
+test('a map without its dock: drawn by itself, or the model waits for it; lost for a while, it is where it was', async ({ page }) => {
+  const errors = await open(page);
+  const card = page.locator('dreame-vacuum-3d-card'), status = card.locator('.status');
+  const drawn = () => page.evaluate(() => { const s = window.demo.card._scene; return [s.mapGroup.children.length > 0, s.robot.visible]; });
+  await sendMap(page, { dock: null });
+  await expect(status).toBeHidden();   // the same map: the dock is where it was
+  expect(await page.evaluate(() => window.demo.card._map.dock?.length)).toBe(3);
+  await sendMap(page, { dock: null, map_id: 77 });
+  await expect(status).toHaveText('Waiting for the robot to say where its dock is: the 3D model is placed by it…');
+  await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, model: undefined }); });
+  await expect(status).toBeHidden();
+  expect(await drawn()).toEqual([true, true]);
+  await sendMap(page, { dock: null, robot: null, map_id: 78 });
+  expect((await drawn())[0]).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('view: "" is 3D, and another language closes the drawer that was in the last one', async ({ page }) => {
+  await open(page, '&house=flat');
+  const card = page.locator('dreame-vacuum-3d-card');
+  await page.evaluate(() => { const { card } = window.demo; card.setConfig({ ...card._config, view: '' }); });
+  await expect(card.locator('[data-view="3d"]')).toHaveAttribute('aria-pressed', 'true');
+  await card.locator('[data-settings]').click();
+  await page.evaluate(() => { const { card } = window.demo; card.hass = { ...card._hass, locale: { language: 'es' }, language: 'es' }; });
+  await expect(card.locator('.panel')).toBeHidden();
+  await card.locator('[data-settings]').click();
+  await expect(card.locator('.panel .msg')).toHaveText('Ajustes de limpieza');
+});

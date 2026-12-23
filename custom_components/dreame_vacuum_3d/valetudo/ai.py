@@ -62,6 +62,7 @@ MIN_TURN = 40  # ° it turns, for a new frame to be looked at (or another room)
 PET_ZONE = 300  # mm: half the side of the no-go zone around a pet's mess
 KEEP_DAYS = 30  # what was seen, and its pictures, are kept this long
 KEEP_OBSTACLES = 300
+ANOTHER_AFTER = 3 * 3600  # s: a new photo on a spot this long after the last one shows another thing, not the same
 TIMERS_EVERY = timedelta(minutes=30)
 DESCRIBE_TIMEOUT = 120  # s for one obstacle (its photo and the model's answer): a local model loading can take a while
 RETRY_AFTER = (60, 300)  # s before an obstacle that couldn't be described is tried again; then not this run
@@ -146,7 +147,7 @@ class ValetudoAI:
         self.summaries: dict[int, Record] = {}  # by the cleaning's start
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._queued: set[str] = set()
-        # Each photo being described, so the card's tap waits for it instead of asking again
+        # Each photo's last question, so a tap on the card while it is under way waits for it instead of asking again
         self._describing: dict[str, asyncio.Task[Record | None]] = {}
         # Photos that couldn't be described: how many times, and when to try again (not on every map: each try
         # fetches the photo, and the robot allows few of those, which the card's drawer needs too)
@@ -239,7 +240,7 @@ class ValetudoAI:
         now = time.monotonic()
         for o in message.get("obstacles") or []:
             photo = o.get("photo")
-            if not photo or photo in self.obstacles or photo in self._queued:
+            if not photo or self._known(photo, o) or photo in self._queued:
                 continue
             tries, again = self._failed.get(photo, (0, 0.0))
             if tries <= len(RETRY_AFTER) and now >= again:
@@ -265,20 +266,27 @@ class ValetudoAI:
         message = self._map.message or {}
         return next((o for o in message.get("obstacles") or [] if o.get("photo") == photo), None)
 
+    def _known(self, photo: str, o: dict[str, Any] | None) -> Record | None:
+        """What the AI said of an obstacle, unless its photo is a later one, of another thing on the same spot."""
+        record = self.obstacles.get(photo)
+        if record is None or o is None or record.get("taken") in (None, o.get("taken")):
+            return record
+        return record if time.time() - record["t"] < ANOTHER_AFTER else None
+
     async def describe_obstacle(self, photo: str) -> Record | None:
         """What an obstacle the robot photographed is (described once, then kept). Raises AIError, ValetudoError.
 
         Only one on the map now, by its photo's id; asked for while it is being described, the same answer.
         """
-        if (known := self.obstacles.get(photo)) is not None:
+        o = self._obstacle(photo)
+        if (known := self._known(photo, o)) is not None:
             return known
-        if not self.task or not PHOTO_ID.match(photo) or (o := self._obstacle(photo)) is None:
+        if not self.task or not PHOTO_ID.match(photo) or o is None:
             return None
-        if (pending := self._describing.get(photo)) is None:
+        if (pending := self._describing.get(photo)) is None or pending.done():
             pending = self._describing[photo] = self._entry.async_create_background_task(
                 self._hass, self._describe(photo, o), f"{DOMAIN} ai obstacle"
             )
-            pending.add_done_callback(lambda _: self._describing.pop(photo, None))
         return await asyncio.shield(pending)
 
     async def _describe(self, photo: str, o: dict[str, Any]) -> Record | None:
@@ -316,6 +324,7 @@ class ValetudoAI:
         )
         record: Record = {
             "photo": photo,
+            "taken": o.get("taken"),
             "t": now,
             "thing": str(answer.get("thing") or str(o.get("type") or "").replace("_", " ")),
             "description": str(answer.get("description") or ""),
@@ -376,19 +385,26 @@ class ValetudoAI:
         if state.status in CLEANING and self._cleaning is None:
             self._cleaning = time.time()
             self._water_said = set()
-            if self.task and self._camera and self._option(CONF_AI_INVENTORY, False):
-                self._frames = self._entry.async_create_background_task(
-                    self._hass, self._look_around(), f"{DOMAIN} ai frames"
-                )
+            self.follow_options()
         elif state.status in OVER and self._cleaning is not None:
             self._cleaning = None
-            if self._frames:
-                self._frames.cancel()
-                self._frames = None
+            self.follow_options()
         error = state.error if (state.status == "error" or state.error) else None
         if error and error != self._error and self.task:
             self._entry.async_create_background_task(self._hass, self.explain_error(error), f"{DOMAIN} ai error")
         self._error = error
+
+    @callback
+    def follow_options(self) -> None:
+        """Look through the camera while it cleans and the options say so: turned off halfway, it stops at once."""
+        look = self._cleaning is not None and self.task and self._camera and self._option(CONF_AI_INVENTORY, False)
+        if look and self._frames is None:
+            self._frames = self._entry.async_create_background_task(
+                self._hass, self._look_around(), f"{DOMAIN} ai frames"
+            )
+        elif not look and self._frames is not None:
+            self._frames.cancel()
+            self._frames = None
 
     async def _look_around(self) -> None:
         """While it cleans: keep the camera's latest frame, and look at it whenever the robot has moved on."""

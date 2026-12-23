@@ -60,6 +60,7 @@ def test_whole_map() -> None:
             "source": "camera",
             "ignored": False,
             "photo": "0f1e2d3c-aaaa",
+            "taken": "0091e7bd",  # which photo: /data/record/1.jpg
         }
     ]
     assert pose["furniture"] == [] and pose["new_cells"] == []

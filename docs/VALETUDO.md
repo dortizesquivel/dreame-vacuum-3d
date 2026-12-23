@@ -55,7 +55,7 @@ Valetudo's map is in cm with the origin top-left and **y down**; the card's is t
 | `active` | segments with `metaData.active` |
 | `zones` | `active_zone` polygons as bounding boxes |
 | `restrictions` | `walls`: each `virtual_wall` as `[x0, y0, x1, y1]`; `no_go`, `no_mop`: each `no_go_area` and `no_mop_area` as its corners `[[x, y], …]`. In the rooms part: they change only when edited |
-| `obstacles` | `obstacle` entities: `type` from the label, `confidence` from its "(NN%)", `source` "camera", `photo` its id when the robot took a picture of it (`metaData.image`) |
+| `obstacles` | `obstacle` entities: `type` from the label, `confidence` from its "(NN%)", `source` "camera", `photo` its id when the robot took a picture of it (`metaData.image`), `taken` which picture that is |
 | `room` | the room under the robot |
 | `map_id` | `metaData.vendorMapId` (1 if missing) |
 | `furniture`, `new_cells` | `[]` (Valetudo has neither) |

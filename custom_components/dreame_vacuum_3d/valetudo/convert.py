@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import math
 import re
 from typing import Any
+import zlib
 
 WALL = "255"
 FLOOR = "254"
@@ -239,6 +240,7 @@ def _obstacle(e: dict[str, Any]) -> dict[str, Any]:
     meta = e.get("metaData") or {}
     label = str(meta.get("label") or "obstacle")
     m = _CONFIDENCE.search(label)
+    image = str(meta["image"]) if meta.get("id") and meta.get("image") else None
     return {
         "x": x,
         "y": y,
@@ -248,7 +250,9 @@ def _obstacle(e: dict[str, Any]) -> dict[str, Any]:
         "source": "camera",
         "ignored": False,
         # The photo the robot took of it, by the id Valetudo serves it under (only when there is one).
-        "photo": str(meta["id"]) if meta.get("id") and meta.get("image") else None,
+        "photo": str(meta["id"]) if image else None,
+        # Which photo it is: the id only says what is where, so another thing of its kind on the spot has the same.
+        "taken": f"{zlib.crc32(image.encode()):08x}" if image else None,
     }
 
 

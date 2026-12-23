@@ -75,6 +75,7 @@ const STRINGS = {
     noEntity: 'Set "entity" to a vacuum from Dreame Vacuum 3D.',
     waiting: 'Waiting for the map…',
     noMap: 'This version of the integration does not send the map yet.',
+    noDock: "Waiting for the robot to say where its dock is: the 3D model is placed by it…",
     noWebgl: 'This browser cannot draw 3D (WebGL).',
     modelError: "Could not load the 3D model, so this is the robot's own map. {error}",
     view3d: '3D', plan: 'Plan', follow: 'Follow', look: 'Look closer', download: "Download the robot's floor plan (JSON)",
@@ -99,7 +100,7 @@ const STRINGS = {
     undo: 'Undo the last zone', maxZones: 'At most {n} zones', rooms: 'In this order: {rooms}', cleanRooms: 'Clean {n} rooms',
     history: 'Past cleanings', noHistory: 'No cleanings yet', lastCleanings: 'Last cleanings: tap one to watch it again',
     coverage: 'Coverage', live: 'Live', replaying: 'Replaying {when}, ×{speed}', replayed: 'Replayed {when}',
-    otherMap: 'That cleaning was on another map', noReplay: 'Could not get that cleaning: {error}', whole: 'the whole house',
+    otherMap: 'That cleaning was on another map', noReplay: 'Could not get that cleaning: {error}', emptyReplay: 'The robot kept no path of that cleaning', whole: 'the whole house',
     settings: 'Cleaning settings', mode: 'Mode', suction: 'Suction', water: 'Water', repeats: 'Passes',
     nextCleaning: 'The mode changes on the next cleaning', fitMop: 'Fit the mop pads to mop', noSettings: 'This robot has no cleaning settings to change',
     station: 'Dock: empty the bin, wash or dry the mop', stationTitle: 'The dock', empty: 'Empty the dust bin', wash: 'Wash the mop',
@@ -119,6 +120,7 @@ const STRINGS = {
     noEntity: 'Pon en "entity" una aspiradora de Dreame Vacuum 3D.',
     waiting: 'Esperando al mapa…',
     noMap: 'Esta versión de la integración aún no envía el mapa.',
+    noDock: 'Esperando a que el robot diga dónde está su base: el modelo 3D se coloca con ella…',
     noWebgl: 'Este navegador no puede dibujar en 3D (WebGL).',
     modelError: 'No se pudo cargar el modelo 3D: se ve el plano del robot. {error}',
     view3d: '3D', plan: 'Plano', follow: 'Seguir', look: 'Ver de cerca', download: 'Descargar el plano del robot (JSON)',
@@ -143,7 +145,7 @@ const STRINGS = {
     undo: 'Deshacer la última zona', maxZones: 'Como mucho {n} zonas', rooms: 'En este orden: {rooms}', cleanRooms: 'Limpiar {n} habitaciones',
     history: 'Limpiezas anteriores', noHistory: 'Aún no hay limpiezas', lastCleanings: 'Últimas limpiezas: toca una para verla otra vez',
     coverage: 'Cobertura', live: 'En directo', replaying: 'Repitiendo {when}, ×{speed}', replayed: 'Repetida {when}',
-    otherMap: 'Esa limpieza fue en otro mapa', noReplay: 'No se pudo traer esa limpieza: {error}', whole: 'toda la casa',
+    otherMap: 'Esa limpieza fue en otro mapa', noReplay: 'No se pudo traer esa limpieza: {error}', emptyReplay: 'El robot no guardó el recorrido de esa limpieza', whole: 'toda la casa',
     settings: 'Ajustes de limpieza', mode: 'Modo', suction: 'Succión', water: 'Agua', repeats: 'Pasadas',
     nextCleaning: 'El modo cambia en la próxima limpieza', fitMop: 'Pon las mopas para fregar', noSettings: 'Este robot no tiene ajustes de limpieza que cambiar',
     station: 'Base: vaciar el depósito, lavar o secar la mopa', stationTitle: 'La base', empty: 'Vaciar el depósito', wash: 'Lavar la mopa',
@@ -467,7 +469,9 @@ const STYLE = `
   }
 `;
 
-/** Make node `a` the same as `b`, keeping a's nodes where they have the same shape; where not, b's replace them. */
+/** What this browser refused to keep (a private window, no room left), by its key: it holds while the page is open. */
+const unkept = new Map();
+
 /**
  * The card's `camera`: false, or the robot's camera for its picture and the marks over it. true takes an X10+'s; an
  * object can say how wide it sees (`fov`, degrees across), how high it is (`height`, m), how far down it looks (`tilt`,
@@ -492,6 +496,7 @@ function cameraConfig(cam) {
   };
 }
 
+/** Make node `a` the same as `b`, keeping a's nodes where they have the same shape; where not, b's replace them. */
 function patch(a, b) {
   if (a.nodeName !== b.nodeName || a.childNodes.length !== b.childNodes.length) {
     a.replaceWith(b);
@@ -535,7 +540,7 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     const other = this._config && this._config.entity !== config.entity;
     this._config = {
-      ...config, height, dryTime, routines, effects, camera, view: config.view ?? '3d', labels: config.labels !== false, model: normalizeModel(config.model),
+      ...config, height, dryTime, routines, effects, camera, view: config.view || '3d', labels: config.labels !== false, model: normalizeModel(config.model),
     };
     if (this._sub && this._subEntity !== config.entity) this._unsubscribe();
     if (other) {   // another robot: nothing of the last one's
@@ -555,12 +560,21 @@ class DreameVacuum3DCard extends HTMLElement {
     this._hass = hass;
     if (!this._config) return;
     if (!this._root) this._build();
-    if (first || this._dark !== !!hass.themes?.darkMode) this._applyTheme();
+    if (first || this._themes !== hass.themes || this._chosenTheme !== hass.selectedTheme) {
+      this._themes = hass.themes;
+      this._chosenTheme = hass.selectedTheme;
+      this._applyTheme();
+      if (!first) requestAnimationFrame(() => this._applyTheme());   // the page may take its new colours just after saying so
+    }
     this._subscribe();
     this._scene?.setLanguage(this._lang());
     if (this._shownLang !== this._lang()) {
+      if (this._shownLang) this._pick(null);   // an open drawer is in the last language
       this._shownLang = this._lang();
       this._renderButtons();
+      this._renderHeights();
+      this._labelRoutines();
+      if (this._els.status.dataset.wait === 'true') this._mapStatus();
     }
     this._renderHead();
   }
@@ -836,8 +850,10 @@ class DreameVacuum3DCard extends HTMLElement {
   /** What this browser keeps for this robot under `key` (cameraKey, homesKey…), or null. */
   _kept(key) {
     const entity = this._config?.entity;
+    if (!entity) return null;
+    if (unkept.has(key(entity))) return unkept.get(key(entity));
     try {
-      return entity ? JSON.parse(localStorage.getItem(key(entity))) : null;
+      return JSON.parse(localStorage.getItem(key(entity)));
     } catch {
       return null;   // no storage (a private window can refuse it), or not ours
     }
@@ -850,7 +866,10 @@ class DreameVacuum3DCard extends HTMLElement {
     try {
       if (value != null) localStorage.setItem(key(entity), JSON.stringify(value));
       else localStorage.removeItem(key(entity));
-    } catch { /* no storage: it's as at first next time */ }
+      unkept.delete(key(entity));
+    } catch {
+      unkept.set(key(entity), value ?? null);   // no storage: it holds until the page closes
+    }
   }
 
   _keptCamera() {
@@ -943,7 +962,7 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     this._renderButtons();
     this._renderRoutines();
-    this._status(this._noWebgl ? this._t('noWebgl') : !c.entity ? this._t('noEntity') : this._map ? '' : this._t('waiting'));
+    this._mapStatus();
     this._configureScene();
     if (newView) this._scene?.setView(this._view, true);
   }
@@ -963,8 +982,7 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   _applyTheme() {
-    this._dark = !!this._hass.themes?.darkMode;
-    this._scene?.setTheme(readTheme(this, this._dark));
+    this._scene?.setTheme(readTheme(this, !!this._hass.themes?.darkMode));
   }
 
   _renderButtons() {
@@ -1097,14 +1115,16 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   async _stationAction(button) {
-    const { msg } = this._els;
+    const { msg } = this._els, seq = this._seq;
     const action = this._t(button.dataset.label);
     button.disabled = true;
     try {
       await this._hass.callService('button', 'press', {}, { entity_id: button.dataset.stationEntity });
+      if (seq !== this._seq) return;   // the panel shows something else now (here, and wherever it asks this)
       msg.dataset.error = 'false';
       msg.textContent = this._t('sent', { action });
     } catch (err) {
+      if (seq !== this._seq) return;
       msg.dataset.error = 'true';
       msg.textContent = this._t('commandFailed', { error: err?.message ?? String(err) });
     } finally {
@@ -1235,15 +1255,17 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     const s = this._related(key);
     if (!s) return;
-    const { msg } = this._els;
+    const { msg } = this._els, seq = this._seq;
     try {
       await this._hass.callService('select', 'select_option', { option }, { entity_id: s.entity_id });
+      if (seq !== this._seq) return;
       if (this._beforeError != null && msg.dataset.error === 'true') {   // it went through: back to what the panel said
         msg.dataset.error = 'false';
         msg.textContent = this._beforeError;
       }
       this._beforeError = null;
     } catch (err) {
+      if (seq !== this._seq) return;
       if (msg.dataset.error !== 'true') this._beforeError = msg.textContent;
       msg.dataset.error = 'true';
       msg.textContent = this._t('commandFailed', { error: err?.message ?? String(err) });
@@ -1278,10 +1300,20 @@ class DreameVacuum3DCard extends HTMLElement {
     }
   }
 
-  _status(text) {
+  _status(text, wait = false) {
     this._els.status.textContent = text;
     this._els.status.hidden = !text;
-    this._els.status.dataset.wait = String(!!text && text === this._t('waiting'));
+    this._els.status.dataset.wait = String(wait);
+  }
+
+  /** What stands in the map's place while there is none to show, or nothing over it. */
+  _mapStatus() {
+    const { entity, model } = this._config;
+    if (this._noWebgl) this._status(this._t('noWebgl'));
+    else if (!entity) this._status(this._t('noEntity'));
+    else if (!this._map) this._status(this._t('waiting'), true);
+    else if (model && !this._map.dock) this._status(this._t('noDock'), true);
+    else this._status('');
   }
 
   _subscribe() {
@@ -1308,11 +1340,14 @@ class DreameVacuum3DCard extends HTMLElement {
     const first = !this._map;
     // A message with the rooms has all of what the robot offers: what it no longer says is off.
     const was = this._map && 'rooms' in message ? Object.fromEntries(Object.entries(this._map).filter(([k]) => !FLAGS.includes(k))) : this._map;
+    // The robot can lose sight of its dock for a while: on the same map, it is where it was.
+    if (!message.dock && this._map?.dock && (message.map_id ?? this._map.map_id) === this._map.map_id) delete message.dock;
     this._map = { ...was, ...message };
     if (tail) this._map.path = appendPath(this._map.path, tail);
-    if (!this._noWebgl) this._status('');
+    this._mapStatus();
     if (!this._replaying) this._scene?.setMap(this._map);   // a replay shows a past cleaning meanwhile
     if (first || 'rooms' in message) this._labelRoutines();
+    if ('rooms' in message) this._dropLostRooms();
     if (this._root && (first || 'rooms' in message)) this._labelDownload();
     if (this._els && (first || 'restrictions' in message)) this._els.restrict.hidden = !this._map.restrictions;
     if (this._hass) this._renderHead();
@@ -1474,19 +1509,21 @@ class DreameVacuum3DCard extends HTMLElement {
   async _saveRestrictions() {
     const r = this._restrict;
     if (!r) return;
-    const { msg, clean } = this._els;
+    const { msg, clean } = this._els, sent = r.done.length;
     clean.disabled = true;
     try {
       await this._hass.callService(DOMAIN, 'vacuum_set_restricted_zone', { walls: r.draft.walls, zones: r.draft.no_go, no_mops: r.draft.no_mop },
         { entity_id: this._config.entity });
-      r.done = [];
-      r.saved = true;
+      if (this._restrict !== r) return;
+      r.done = r.done.slice(sent);   // what was drawn since is still to save
+      r.saved = !r.done.length;
       this._renderRestrict();
     } catch (err) {
+      if (this._restrict !== r) return;
       msg.dataset.error = 'true';
       msg.textContent = this._t('saveFailed', { error: err?.message ?? String(err) });
     } finally {
-      clean.disabled = false;
+      if (this._restrict === r) clean.disabled = false;
     }
   }
 
@@ -1533,9 +1570,11 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   _offerPoint(at) {
+    this._seq++;   // an answer about the last spot isn't about this one
     this._point = at;
     this._scene?.showPoint(at);
     const { msg, clean, cancel, second } = this._els;
+    clean.disabled = second.disabled = false;
     const room = this._map?.rooms?.[roomAt(this._map, ...at)]?.name;
     msg.dataset.error = 'false';
     msg.textContent = room ? this._t('spotPicked', { room }) : this._t('spotFloor');
@@ -1551,18 +1590,20 @@ class DreameVacuum3DCard extends HTMLElement {
   async _goHere() {
     if (!this._point) return;
     const [x, y] = this._point;
-    const { msg, cancel, second } = this._els;
+    const { msg, cancel, second } = this._els, seq = this._seq;
     second.disabled = true;
     try {
       await this._hass.callService(DOMAIN, 'vacuum_goto', { x, y }, { entity_id: this._config.entity });
+      if (seq !== this._seq) return;
       msg.dataset.error = 'false';
       msg.textContent = this._t('going');
       cancel.textContent = this._t('close');
     } catch (err) {
+      if (seq !== this._seq) return;
       msg.dataset.error = 'true';
       msg.textContent = this._t('failed', { error: err?.message ?? String(err) });
     } finally {
-      second.disabled = false;
+      if (seq === this._seq) second.disabled = false;
     }
   }
 
@@ -1668,21 +1709,23 @@ class DreameVacuum3DCard extends HTMLElement {
   async _ignoreObstacle() {
     const o = this._obstacle;
     if (!o) return;
-    const { msg, clean } = this._els;
+    const { msg, clean } = this._els, seq = this._seq;
     clean.disabled = true;
     try {
       await this._hass.callService(DOMAIN, 'vacuum_set_obstacle_ignore', { x: Math.trunc(o.x), y: Math.trunc(o.y), obstacle_ignored: !o.ignored },
         { entity_id: this._config.entity });
       o.ignored = !o.ignored;
+      if (this._map && !this._replaying) this._scene?.setMap({ ...this._map, obstacles: [...(this._map.obstacles ?? [])] });
+      if (seq !== this._seq) return;
       msg.dataset.error = 'false';
       msg.textContent = this._t(o.ignored ? 'ignored' : 'avoided', { thing: thingLabel(o.type, this._lang()) });
       clean.textContent = this._t(o.ignored ? 'avoid' : 'ignore');
-      if (this._map) this._scene?.setMap({ ...this._map, obstacles: [...(this._map.obstacles ?? [])] });
     } catch (err) {
+      if (seq !== this._seq) return;
       msg.dataset.error = 'true';
       msg.textContent = this._t('commandFailed', { error: err?.message ?? String(err) });
     } finally {
-      clean.disabled = false;
+      if (seq === this._seq) clean.disabled = false;
     }
   }
 
@@ -1797,12 +1840,17 @@ class DreameVacuum3DCard extends HTMLElement {
       msg.textContent = this._t('otherMap');
       return;
     }
+    const points = past.path.flatMap((s) => s.points.map((p) => [...p, s.mode]));
+    if (points.length < 2) {   // called off at the dock
+      msg.dataset.error = 'true';
+      msg.textContent = this._t('emptyReplay');
+      return;
+    }
     this._stopReplay();
     list.hidden = true;
     msg.dataset.error = 'false';
     msg.textContent = this._t('replaying', { when, speed: REPLAY_SPEED });
     cancel.textContent = this._t('live');
-    const points = past.path.flatMap((s) => s.points.map((p) => [...p, s.mode]));
     const length = points.slice(1).reduce((d, p, i) => d + Math.hypot(p[0] - points[i][0], p[1] - points[i][1]), 0);
     const dur = Math.min(90000, Math.max(8000, length / 0.3 / REPLAY_SPEED));   // the robot does about 0.3 m/s
     const t0 = performance.now();
@@ -1842,13 +1890,14 @@ class DreameVacuum3DCard extends HTMLElement {
       this._scene?.setCoverage(null);
     } else {
       const starts = (this._cleanings ?? []).filter((c) => c.has_map && c.map_id === this._map?.map_id).slice(0, COVERAGE);
-      const paths = [];
+      const paths = [], { entity } = this._config;
       this._coverageBusy = true;
       try {
         for (const c of starts) paths.push((await this._path(c.start).catch(() => null))?.path ?? []);
       } finally {
         this._coverageBusy = false;
       }
+      if (entity !== this._config.entity) return;
       this._coverage = paths;
       this._scene?.setCoverage(paths);
     }
@@ -1884,7 +1933,6 @@ class DreameVacuum3DCard extends HTMLElement {
       this._split = null;
       this._scene?.setRestrictMode(null);
       this._scene?.setRestrictions(null);
-      if (this._els) this._els.clean.disabled = false;
     }
     if (id == null && this._restrict) {
       this._restrict = null;
@@ -1901,15 +1949,23 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     this._second = null;
     this._obstacle = null;
+    this._beforeError = null;
     if (this._els) {
       this._els.undo.hidden = true;
       this._els.second.hidden = true;
+      this._els.clean.disabled = this._els.second.disabled = false;   // they waited for an answer about something else
     }
     // A tap on a room adds it to the rooms to clean, or takes it off again; anywhere else clears them.
     const rooms = this._map?.rooms ?? {};
     const picked = (this._picked ?? []).filter((r) => rooms[r]);
     const key = id != null && rooms[id] ? String(id) : null;
     this._picked = key == null ? [] : picked.includes(key) ? picked.filter((r) => r !== key) : [...picked, key];
+    this._offerRooms();
+  }
+
+  /** The panel for the rooms picked: to clean them, merge or split them, or look closer at one; none closes it. */
+  _offerRooms() {
+    const rooms = this._map?.rooms ?? {};
     this._scene?.select(this._picked);
     const { panel, msg, clean, cancel } = this._els;
     panel.hidden = !this._picked.length;
@@ -1932,6 +1988,20 @@ class DreameVacuum3DCard extends HTMLElement {
       this._els.look.lastElementChild.textContent = this._t('look');
       this._showRoomThings(this._picked[0]);
     }
+  }
+
+  /** Only these of the rooms picked stay picked, and the panel says so. */
+  _keepPicked(rooms) {
+    this._pick(null);
+    this._picked = rooms;
+    if (rooms.length) this._offerRooms();
+  }
+
+  /** A room merged, split or gone from the robot's map can't be cleaned: it is no longer picked. */
+  _dropLostRooms() {
+    if (this._editing) return;   // the card asked for it: the answer says what the panel does
+    const picked = this._picked ?? [], left = picked.filter((r) => this._map.rooms?.[r]);
+    if (left.length < picked.length) this._keepPicked(this._split ? [] : left);
   }
 
   /** The room picked, up close: the drawer closes, for the map to have its place. */
@@ -1986,16 +2056,20 @@ class DreameVacuum3DCard extends HTMLElement {
 
   /** Ask the robot to merge or split rooms; the map it sends next shows them. Done, the panel closes. */
   async _roomEdit(service, data) {
-    const { msg, clean, second } = this._els;
+    const { msg, clean, second } = this._els, seq = this._seq;
     clean.disabled = second.disabled = true;
+    this._editing = true;
     try {
       await this._hass.callService(DOMAIN, service, data, { entity_id: this._config.entity });
-      this._pick(null);
+      if (seq === this._seq) this._pick(null);
     } catch (err) {
+      if (seq !== this._seq) return;
       msg.dataset.error = 'true';
       msg.textContent = this._t('editFailed', { error: err?.message ?? String(err) });
-    } finally {
       clean.disabled = second.disabled = false;
+    } finally {
+      this._editing = false;
+      this._dropLostRooms();
     }
   }
 
@@ -2016,7 +2090,7 @@ class DreameVacuum3DCard extends HTMLElement {
     if (this._point) { await this._cleanSpot(); return; }
     const ids = this._picked ?? [], zones = this._zones ?? [];
     if (!ids.length && !zones.length) return;
-    const { clean } = this._els;
+    const { clean } = this._els, seq = this._seq;
     clean.disabled = true;
     try {
       const repeats = (this._repeats ?? 1) > 1 ? { repeats: this._repeats } : {};
@@ -2025,7 +2099,10 @@ class DreameVacuum3DCard extends HTMLElement {
       const started = zones.length
         ? await this._start({ zone: zones, ...repeats }, zones.length === 1 ? this._t('theZone') : this._t('theZones', { n: zones.length }), 'vacuum_clean_zone')
         : await this._start({ segments: ids.map(Number), ...repeats }, ids.map(name).join(', '));
-      if (started) {
+      if (started && seq !== this._seq) {   // another room was tapped meanwhile: those the robot took are no longer to clean
+        const left = this._picked.filter((r) => !ids.includes(r));
+        if (left.length < this._picked.length) this._keepPicked(left);
+      } else if (started) {
         // That task has its rooms and zones: a tap or a drag now starts a new pick (the zones stay drawn till closed).
         this._picked = [];
         this._zones = [];
@@ -2035,37 +2112,39 @@ class DreameVacuum3DCard extends HTMLElement {
         this._els.opts.hidden = true;
       }
     } finally {
-      clean.disabled = false;
+      if (seq === this._seq) clean.disabled = false;
     }
   }
 
   async _cleanSpot() {
-    const { clean, second } = this._els;
+    const { clean, second } = this._els, seq = this._seq;
     clean.disabled = true;
     try {
       const repeats = (this._repeats ?? 1) > 1 ? { repeats: this._repeats } : {};
-      if (await this._start({ points: [this._point], ...repeats }, this._t('theSpot'), 'vacuum_clean_spot')) {
+      if (await this._start({ points: [this._point], ...repeats }, this._t('theSpot'), 'vacuum_clean_spot') && seq === this._seq) {
         clean.hidden = true;
         second.hidden = true;
         this._els.tune.hidden = true;
         this._els.opts.hidden = true;
       }
     } finally {
-      clean.disabled = false;
+      if (seq === this._seq) clean.disabled = false;
     }
   }
 
-  /** Start cleaning rooms (or a zone) and say so on the panel; true if the robot took it. */
+  /** Start cleaning rooms (or a zone) and say so on the panel, if it still shows them; true if the robot took it. */
   async _start(data, name, service = 'vacuum_clean_segment') {
-    const { msg, cancel } = this._els;
+    const { msg, cancel } = this._els, seq = this._seq;
     try {
       await this._hass.callService(DOMAIN, service, data, { entity_id: this._config.entity });
+      this._repeats = 1;   // the passes are for that task: the next one-tap cleaning goes once
+      if (seq !== this._seq) return true;
       msg.dataset.error = 'false';
       msg.textContent = this._t('started', { room: name });
       cancel.textContent = this._t('close');
-      this._repeats = 1;   // the passes are for that task: the next one-tap cleaning goes once
       return true;
     } catch (err) {
+      if (seq !== this._seq) return false;
       msg.dataset.error = 'true';
       msg.textContent = this._t('failed', { error: err?.message ?? String(err) });
       return false;
