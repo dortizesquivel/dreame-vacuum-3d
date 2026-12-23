@@ -46,14 +46,14 @@
     "siid": 4,
     "piid": 2,
     "code": 0,
-    "value": 3
+    "value": 30
   },
   {
     "key": "cleaned_area",
     "siid": 4,
     "piid": 3,
     "code": 0,
-    "value": 3
+    "value": 25
   },
   {
     "key": "suction_level",
@@ -515,14 +515,14 @@
     "siid": 5,
     "piid": 2,
     "code": 0,
-    "value": "22:00"
+    "value": "23:00"
   },
   {
     "key": "dnd_end",
     "siid": 5,
     "piid": 3,
     "code": 0,
-    "value": "08:00"
+    "value": "07:00"
   },
   {
     "key": "dnd_task",
@@ -648,7 +648,7 @@
     "siid": 7,
     "piid": 2,
     "code": 0,
-    "value": "ES"
+    "value": "EN"
   },
   {
     "key": "voice_change_status",
@@ -788,7 +788,7 @@
     "siid": 8,
     "piid": 1,
     "code": 0,
-    "value": "Europe/Madrid"
+    "value": "Etc/UTC"
   },
   {
     "key": "schedule",
@@ -830,70 +830,70 @@
     "siid": 9,
     "piid": 1,
     "code": 0,
-    "value": 9
+    "value": 240
   },
   {
     "key": "main_brush_left",
     "siid": 9,
     "piid": 2,
     "code": 0,
-    "value": 3
+    "value": 80
   },
   {
     "key": "side_brush_time_left",
     "siid": 10,
     "piid": 1,
     "code": 0,
-    "value": 65
+    "value": 140
   },
   {
     "key": "side_brush_left",
     "siid": 10,
     "piid": 2,
     "code": 0,
-    "value": 32
+    "value": 70
   },
   {
     "key": "filter_left",
     "siid": 11,
     "piid": 1,
     "code": 0,
-    "value": 10
+    "value": 60
   },
   {
     "key": "filter_time_left",
     "siid": 11,
     "piid": 2,
     "code": 0,
-    "value": 15
+    "value": 90
   },
   {
     "key": "first_cleaning_date",
     "siid": 12,
     "piid": 1,
     "code": 0,
-    "value": 1736011487
+    "value": 1767225600
   },
   {
     "key": "total_cleaning_time",
     "siid": 12,
     "piid": 2,
     "code": 0,
-    "value": 35577
+    "value": 6000
   },
   {
     "key": "cleaning_count",
     "siid": 12,
     "piid": 3,
     "code": 0,
-    "value": 734
+    "value": 200
   },
   {
     "key": "total_cleaned_area",
     "siid": 12,
     "piid": 4,
     "code": 0,
-    "value": 33956
+    "value": 5000
   },
   {
     "key": "total_runtime",
@@ -1012,14 +1012,14 @@
     "siid": 18,
     "piid": 1,
     "code": 0,
-    "value": 70
+    "value": 50
   },
   {
     "key": "mop_pad_time_left",
     "siid": 18,
     "piid": 2,
     "code": 0,
-    "value": 56
+    "value": 40
   },
   {
     "key": "silver_ion_time_left",
@@ -2293,7 +2293,7 @@
     "siid": 99,
     "piid": 9,
     "code": 0,
-    "value": 50.008094787597656
+    "value": 50.0
   },
   {
     "key": "debug_switch",
@@ -2321,7 +2321,7 @@
     "siid": 99,
     "piid": 17,
     "code": 0,
-    "value": "2024-07-10 11:35:41,4.3.9_1616_release"
+    "value": "2026-01-01 00:00:00,4.3.9_1616_release"
   },
   {
     "key": "performance_switch",

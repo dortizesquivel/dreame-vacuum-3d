@@ -81,6 +81,17 @@ def test_redact_blanks_the_device_ids() -> None:
     assert values(dump.redact(items)) == ["1001/123456789/0", "log_aabbccddeeff.tar", 123456789, 12345]
 
 
+def test_redact_makes_up_what_tells_of_the_home() -> None:
+    items = [item("timezone", "Asia/Tokyo"), item("dnd_start", "21:30"), item("cleaning_count", 41), item("state", 2)]
+    assert values(dump.redact(items)) == ["Etc/UTC", "23:00", 200, 2]
+    assert values(dump.redact([item("timezone", None)])) == [None]  # a prop the robot didn't answer stays so
+
+
+def test_the_fixture_tells_nothing_of_a_home() -> None:
+    items = json.loads((Path(__file__).parents[1] / "fixtures" / "x10plus" / "properties.json").read_text())
+    assert dump.redact(items) == items
+
+
 def test_redact_keeps_the_structure() -> None:
     items = [item("serial_number", "R22", 4, 14) | {"code": -4001}, item("state", 1, 2, 1)]
     original = json.loads(json.dumps(items))
