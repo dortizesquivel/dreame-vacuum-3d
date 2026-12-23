@@ -918,6 +918,9 @@ test('full screen where the browser has none for a page (an iPhone): the card fi
   await three.click();   // scrolled to, inside the drawer
   await expect(three).toHaveAttribute('aria-checked', 'true');
 
+  await page.keyboard.press('Escape');   // the drawer first
+  await expect(card.locator('.panel')).toBeHidden();
+  await expect(full).toHaveAttribute('aria-label', 'Leave full screen');
   await page.keyboard.press('Escape');
   await expect(full).toHaveAttribute('aria-label', 'Full screen');
   expect(await covers(page)).toBe(false);
