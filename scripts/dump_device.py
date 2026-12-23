@@ -59,6 +59,27 @@ _SECRET_WORDS = {"serial", "mac", "ip", "localip", "ssid", "bssid", "did", "uid"
 _MAC = re.compile(r"\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b", re.IGNORECASE)
 _IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _TOKEN = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
+# What says something of the home it cleans, not of the model: made-up values take its place.
+_HOUSEHOLD = {
+    "timezone": "Etc/UTC",
+    "dnd_start": "23:00",
+    "dnd_end": "07:00",
+    "voice_packet_id": "EN",
+    "cleaning_time": 30,
+    "cleaned_area": 25,
+    "first_cleaning_date": 1767225600,
+    "total_cleaning_time": 6000,
+    "cleaning_count": 200,
+    "total_cleaned_area": 5000,
+    "main_brush_time_left": 240,
+    "main_brush_left": 80,
+    "side_brush_time_left": 140,
+    "side_brush_left": 70,
+    "filter_time_left": 90,
+    "filter_left": 60,
+    "mop_pad_time_left": 40,
+    "mop_pad_left": 50,
+}
 _SECRET_FIELD = re.compile(r'"(?:mac|ip|localip|local_ip|ssid|bssid|did|uid|token|sn|serial)"\s*:', re.IGNORECASE)
 
 
@@ -118,10 +139,11 @@ async def scan(
 
 
 def redact(items: Iterable[Mapping[str, Any]], device: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
-    """Copy property items with identifying values blanked ("" for strings, None otherwise).
+    """Copy property items with identifying values blanked ("" for strings, None otherwise) and the home's made up.
 
     Blanked: serial numbers and other identifier-named props, values that look like a MAC, an IP, a
-    token or JSON with such fields, and values containing the device's did, mac, token or IP.
+    token or JSON with such fields, and values containing the device's did, mac, token or IP. Made up:
+    the time zone, the quiet hours, and how much the robot has cleaned and worn (_HOUSEHOLD).
     """
     needles = set()
     for name in ("did", "mac", "token", "localip"):
@@ -132,6 +154,8 @@ def redact(items: Iterable[Mapping[str, Any]], device: Mapping[str, Any] | None 
         copy = dict(item)
         if _secret(copy.get("key"), copy.get("value"), needles):
             copy["value"] = "" if isinstance(copy.get("value"), str) else None
+        elif copy.get("key") in _HOUSEHOLD and copy.get("value") is not None:
+            copy["value"] = _HOUSEHOLD[copy["key"]]
         redacted.append(copy)
     return redacted
 

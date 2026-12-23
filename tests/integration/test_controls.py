@@ -114,8 +114,8 @@ async def test_switches_and_numbers(hass: HomeAssistant) -> None:
     assert hass.states.get(switches["dnd"].entity_id).state == STATE_ON
     assert hass.states.get(switches["child_lock"].entity_id).state == STATE_OFF
     assert float(hass.states.get(numbers["volume"].entity_id).state) == 100
-    assert hass.states.get(times["dnd_start"].entity_id).state == "22:00:00"
-    assert hass.states.get(times["dnd_end"].entity_id).state == "08:00:00"
+    assert hass.states.get(times["dnd_start"].entity_id).state == "23:00:00"
+    assert hass.states.get(times["dnd_end"].entity_id).state == "07:00:00"
 
     miio.calls.clear()
     await hass.services.async_call(

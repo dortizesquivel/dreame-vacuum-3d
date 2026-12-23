@@ -68,7 +68,7 @@ async def test_sensors_from_fixture(hass: HomeAssistant) -> None:
 
     total_area = hass.states.get(sensors["total_cleaned_area"].entity_id)
     assert total_area is not None
-    assert float(total_area.state) == 33956
+    assert float(total_area.state) == 5000
     assert total_area.attributes.get("state_class") == "total_increasing"
 
     channel = hass.states.get(sensors["channel"].entity_id)
