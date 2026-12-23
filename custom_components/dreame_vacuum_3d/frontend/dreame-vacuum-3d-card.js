@@ -4448,7 +4448,10 @@ void main() {
     .cam-bar { gap: 2px; }
   }
   @container dv-map (max-height: 379px) { .tools { --tool: 36px; } }
-  @container dv-map (max-width: 330px) and (max-height: 310px) { .heights { height: calc(100% - 128px); } }
+  @container dv-map (max-width: 330px) and (max-height: 310px) {
+    .heights { height: calc(100% - 128px); }
+    .views button { padding: 0 4px; }   /* the tools may take three columns there */
+  }
   /* No room for a window: the camera takes the map, as when enlarged. */
   @container dv-map (max-height: 259px) or ((max-width: 480px) and (max-height: 359px)) {
     .viewport .cam, .viewport .heights:not([hidden]) ~ .cam:not([data-expanded="true"]) { inset: 10px; width: auto; aspect-ratio: auto; }

@@ -2080,7 +2080,9 @@ test('on small cards the buttons, the sliders and the camera leave each other in
       const root = window.demo.card.shadowRoot, map = root.querySelector('.viewport'), q = (s) => root.querySelector(s);
       map.style.height = `${height}px`;
       root.querySelectorAll('.tools button').forEach((b) => { b.hidden = false; });   // a robot that has them all
-      await new Promise((r) => setTimeout(r, 300));   // the camera's window changes size in 200 ms
+      // The camera's window glides to its new size: measured once it is there, however slow the machine.
+      map.getBoundingClientRect();
+      await Promise.all(q('.cam').getAnimations().map((a) => a.finished));
       const m = map.getBoundingClientRect(), names = ['.views', '.heights', '.tools', '.zoom', '.cam'], wrong = [];
       const box = Object.fromEntries(names.map((n) => [n, q(n).getBoundingClientRect()]));
       const inside = (a, b) => a.left >= b.left && a.top >= b.top && a.right <= b.right && a.bottom <= b.bottom;
