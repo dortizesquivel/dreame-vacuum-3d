@@ -2620,6 +2620,7 @@ for (const theme of ['light', 'dark']) {
     await open(page, `&house=flat&theme=${theme}`);
     const card = page.locator('dreame-vacuum-3d-card');
     await sendMap(page, { obstacles: [{ x: 1000, y: 1000, type: 'pet_waste' }, { x: 2500, y: 1500, type: 'shoes' }] });
+    for (const tag of [0, 1]) await expect(card.locator('.thing').nth(tag)).toBeVisible();   // the next frame puts them there
     /** Those of `selectors` that show and stand out less than WCAG AA asks (4.5 to 1; 3 the icons), over what is painted under them. */
     const faint = (selectors) => page.evaluate((selectors) => {
       const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
