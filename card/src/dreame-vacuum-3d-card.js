@@ -76,7 +76,7 @@ const STRINGS = {
     waiting: 'Waiting for the map…',
     noMap: 'This version of the integration does not send the map yet.',
     noWebgl: 'This browser cannot draw 3D (WebGL).',
-    modelError: 'Could not load the model: {error}',
+    modelError: "Could not load the 3D model, so this is the robot's own map. {error}",
     view3d: '3D', plan: 'Plan', follow: 'Follow', look: 'Look closer', download: "Download the robot's floor plan (JSON)",
     downloadFrames: "Download the robot's floor plan and its camera's frames, for a 3D model (zip)",
     clean: 'Clean {room}', cancel: 'Cancel', close: 'Close', started: 'Cleaning {room}', failed: 'Could not start: {error}',
@@ -120,7 +120,7 @@ const STRINGS = {
     waiting: 'Esperando al mapa…',
     noMap: 'Esta versión de la integración aún no envía el mapa.',
     noWebgl: 'Este navegador no puede dibujar en 3D (WebGL).',
-    modelError: 'No se pudo cargar el modelo: {error}',
+    modelError: 'No se pudo cargar el modelo 3D: se ve el plano del robot. {error}',
     view3d: '3D', plan: 'Plano', follow: 'Seguir', look: 'Ver de cerca', download: 'Descargar el plano del robot (JSON)',
     downloadFrames: 'Descargar el plano del robot y las fotos de su cámara, para un modelo 3D (zip)',
     clean: 'Limpiar {room}', cancel: 'Cancelar', close: 'Cerrar', started: 'Limpiando {room}', failed: 'No se pudo empezar: {error}',
@@ -180,7 +180,7 @@ const STYLE = `
     padding: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) var(--safe-area-inset-right, env(safe-area-inset-right, 0px))
       var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)) var(--safe-area-inset-left, env(safe-area-inset-left, 0px)); }
   ha-card[data-full]::backdrop { background: var(--primary-background-color, #fff); }   /* under a see-through card */
-  ha-card[data-full] > .head { flex: none; }
+  ha-card[data-full] > :is(.head, .note) { flex: none; }
   ha-card[data-full] > .viewport { flex: 1 0 200px; height: auto !important; }
   ha-card[data-full] > :is(.panel, .routines) { flex: 0 1 auto; max-height: 50%; box-sizing: border-box; overflow-y: auto;
     overscroll-behavior: contain; touch-action: pan-y; }
@@ -222,7 +222,8 @@ const STYLE = `
   .ctl svg { width: 22px; height: 22px; fill: currentColor; }
 
   /* The map, and what floats over it. */
-  .viewport { position: relative; border-top: 1px solid var(--divider-color); overflow: hidden; }
+  .viewport { position: relative; border-top: 1px solid var(--divider-color); overflow: hidden;
+    container: dv-map / size; --cam-bottom: 10px; --cam-width: 44cqw; }
   .viewport canvas { display: block; }
   .labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
   .room { font-size: 11px; font-weight: 500; line-height: 1.3; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
@@ -259,9 +260,10 @@ const STYLE = `
   .heights svg { width: 18px; height: 18px; flex: none; }
   .heights input { writing-mode: vertical-lr; direction: rtl; width: 28px; flex: 1; min-height: 0; margin: 0;
     accent-color: var(--primary-color); cursor: pointer; }
-  /* The tools, down the left: what to do on the map. On a low card they give up some height, so all stay in the card. */
-  .tools { top: 10px; left: 10px; flex-direction: column; max-height: calc(100% - 76px); }
-  .tools button { padding: 0; width: 40px; flex: 0 1 40px; min-height: 0; }
+  /* The tools, down the left: what to do on the map. On a low card they go on in another column, over the zoom's bar. */
+  .tools { --tool: 40px; top: 10px; left: 10px; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fit, var(--tool));
+    max-height: calc(100% - 76px); }
+  .tools button { padding: 0; width: 40px; min-height: 0; }
   /* Moving about the map: small, under the tools, away from the dock (most docks sit by a wall, not under the tools). */
   .zoom { bottom: 10px; left: 10px; }
   .zoom button { padding: 0; width: 36px; color: var(--secondary-text-color); }
@@ -279,9 +281,11 @@ const STYLE = `
   .zoom button[aria-pressed]::after { display: block; }
   .tools button:focus-visible::after, .zoom button:focus-visible::after { opacity: 1; visibility: visible; }
   @media (hover: hover) { .tools button:hover::after, .zoom button:hover::after { opacity: 1; visibility: visible; } }
+  :is(.tools, .zoom):is(:hover, :has(:focus-visible)) { z-index: 5; }   /* over the camera's window */
 
-  /* The robot's camera: a window in the corner the other buttons leave free, or the whole map when enlarged. */
-  .cam { position: absolute; right: 10px; bottom: 10px; z-index: 4; width: min(44%, 340px); aspect-ratio: 4 / 3; overflow: hidden;
+  /* The robot's camera: a window in the corner the other buttons leave free, never up to the views, or the whole map when enlarged. */
+  .cam { position: absolute; right: 10px; bottom: var(--cam-bottom); z-index: 4; box-sizing: border-box; aspect-ratio: 4 / 3; overflow: hidden;
+    width: min(44%, 340px); width: min(var(--cam-width), 340px, (100cqh - 64px - var(--cam-bottom)) * 4 / 3);
     border-radius: 12px; border: 1px solid var(--divider-color); background: #000; box-shadow: 0 4px 16px rgba(0, 0, 0, .3);
     transition: width .2s var(--dv-ease); }
   .cam[data-expanded="true"] { inset: 10px; width: auto; aspect-ratio: auto; }
@@ -290,14 +294,41 @@ const STYLE = `
   .cam-msg { position: absolute; inset: 0; display: grid; place-content: center; padding: 12px; text-align: center; font-size: 12px;
     line-height: 1.4; color: #fff; background: rgba(0, 0, 0, .55); }
   .cam-bar { position: absolute; top: 6px; left: 6px; right: 6px; display: flex; align-items: center; gap: 4px; }
-  .cam-live { margin-right: auto; display: flex; white-space: nowrap; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+  .cam-live { margin-right: auto; min-width: 0; overflow: hidden; display: flex; white-space: nowrap; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; font-size: 11px;
     font-weight: 600; color: #fff; background: rgba(0, 0, 0, .5); }
-  .cam-live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #9e9e9e; }
+  .cam-live::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #9e9e9e; }
   .cam[data-state="live"] .cam-live::before { background: #e53935; animation: dv-blink 1.6s ease-in-out infinite; }
   @keyframes dv-blink { 50% { opacity: .35; } }
-  .cam-bar button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; font-size: 14px;
+  .cam-bar button { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; font-size: 14px;
     line-height: 1; cursor: pointer; color: #fff; background: rgba(0, 0, 0, .5); }
   .cam-bar button:hover { background: rgba(0, 0, 0, .75); }
+
+  /* Small cards. The camera goes beside the sliders where there is no room for it under them; on a narrow card it is wider, and
+     leaves the zoom's bar below it. */
+  @container dv-map (max-height: 530px) { .heights:not([hidden]) ~ .cam:not([data-expanded="true"]) { right: 78px; } }
+  @container dv-map (max-width: 480px) {
+    .cam { --cam-bottom: 64px; --cam-width: 60cqw; }
+    .heights:not([hidden]) ~ .cam { --cam-width: min(60cqw, 100cqw - 146px); }
+    .zoom button { position: static; }   /* its tips start where the bar does: a last button's would run off the card */
+    .views button { padding: 0 10px; }
+    .cam:not([data-expanded="true"]) .cam-live { padding: 6px; font-size: 0; gap: 0; }   /* its dot is enough */
+  }
+  @container dv-map (max-width: 330px) {
+    .heights:not([hidden]) ~ .cam:not([data-expanded="true"]) .cam-live { display: none; }
+    .cam-bar { gap: 2px; }
+  }
+  @container dv-map (max-height: 379px) { .tools { --tool: 36px; } }
+  @container dv-map (max-width: 330px) and (max-height: 310px) {
+    .heights { height: calc(100% - 128px); }
+    .views button { padding: 0 4px; }   /* the tools may take three columns there */
+  }
+  /* No room for a window: the camera takes the map, as when enlarged. */
+  @container dv-map (max-height: 259px) or ((max-width: 480px) and (max-height: 359px)) {
+    .viewport .cam, .viewport .heights:not([hidden]) ~ .cam:not([data-expanded="true"]) { inset: 10px; width: auto; aspect-ratio: auto; }
+    .cam-bar [data-cam="expand"] { display: none; }
+  }
+  .note { padding: 10px 16px; border-top: 1px solid var(--divider-color); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere;
+    color: var(--primary-text-color); background: color-mix(in srgb, var(--warning-color, #ffa600) 16%, var(--dv-surface)); }
 
   /* The drawer: opens under the map, so the map and its buttons stay in view. Its head says what it is and closes it;
      an offer to clean has its buttons at the foot, the one that starts it filled. */
@@ -649,6 +680,7 @@ class DreameVacuum3DCard extends HTMLElement {
           </div>
           <div class="status"></div>
         </div>
+        <div class="note" role="status" hidden></div>
         <div class="panel" hidden>
           <div class="msg" aria-live="polite"></div>
           <img class="photo" hidden alt="">
@@ -674,7 +706,7 @@ class DreameVacuum3DCard extends HTMLElement {
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'), look: $('.panel .look'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
-      camera: $('[data-camera]'), heights: $('.heights'), walls: $('[data-height="walls"]'), furniture: $('[data-height="furniture"]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai') };
+      camera: $('[data-camera]'), heights: $('.heights'), note: $('.note'), walls: $('[data-height="walls"]'), furniture: $('[data-height="furniture"]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai') };
     this._els.photo.addEventListener('error', () => { this._els.photo.hidden = true; });
     this._els.camera.addEventListener('click', () => this._camera?.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
@@ -771,7 +803,7 @@ class DreameVacuum3DCard extends HTMLElement {
     s.onObstacleTap = (o) => this._offerObstacle(o);
     s.onRestriction = (kind, shape) => (this._split ? this._splitLine(shape) : this._addRestriction(kind, shape));
     s.onRestrictTap = (at) => { if (!this._split) this._pickRestriction(at); };
-    s.onModelError = (err) => this._status(this._t('modelError', { error: err.message }));
+    s.onModelError = () => this._renderHeights();
     s.onCamera = (at) => {
       this._keepCamera(at);
       this._renderButtons();   // the pin: saved here, or to save here
@@ -859,8 +891,12 @@ class DreameVacuum3DCard extends HTMLElement {
 
   /** The heights' sliders: only over a model, whose walls stand tall; the furniture's, if the model tells it from the walls. */
   _renderHeights() {
-    const { heights, furniture } = this._els;
-    heights.hidden = !this._config.model;
+    const { heights, furniture, note } = this._els;
+    // A model that didn't load: its sliders go, and a line under the map says why.
+    const error = this._scene?.modelError, text = error ? this._t('modelError', { error: error.message }) : '';
+    heights.hidden = !this._config.model || !!error;
+    note.hidden = !error;
+    if (note.textContent !== text) note.textContent = text;
     furniture.parentElement.hidden = !this._scene?.parted;
     for (const part of Object.keys(heightKeys)) this._els[part].value = String(this._height(part));
   }
@@ -885,7 +921,6 @@ class DreameVacuum3DCard extends HTMLElement {
     const newView = c.view !== this._configView;   // else the view stays the one the person chose
     if (newView) this._view = this._configView = c.view;
     this._els.title.hidden = c.title === false || c.title === '';
-    this._renderHeights();
     // The camera's panel only exists with camera: true.
     this._els.camera.hidden = !c.camera;
     if (c.camera && !this._camera) {
@@ -921,6 +956,7 @@ class DreameVacuum3DCard extends HTMLElement {
     s.setDryTime(c.dryTime);
     s.setEffects(c.effects);
     s.setModel(c.model);
+    this._renderHeights();
     // The margins as the config says at first, and when it changes; else as the person left them.
     const margins = !!c.camera?.margins;
     if (margins !== this._configMargins) s.setMargins((this._configMargins = margins));

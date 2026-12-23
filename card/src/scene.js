@@ -150,7 +150,7 @@ export class VacuumScene {
     this.scene.add(this.sun);
 
     this.modelGroup = new Group();      // the house model, as the file has it after units and up
-    this.mapGroup = new Group();        // rooms and walls drawn from the robot's map when there is no model
+    this.mapGroup = new Group();        // rooms and walls drawn from the robot's map when there is no model (bare)
     this.overlayGroup = new Group();    // rooms being cleaned or picked
     this.thingGroup = new Group();      // obstacles, furniture and what the lidar newly sees
     this.stuckGroup = new Group();      // where the robot got stuck in this task
@@ -175,6 +175,7 @@ export class VacuumScene {
     this.path = null;
 
     this.model = null;
+    this.modelError = null;             // why the model didn't load: the robot's own map is drawn in its place
     this.modelSig = '';
     this.modelBox = null;
     this.holo = null;
@@ -319,6 +320,7 @@ export class VacuumScene {
     const sameHouse = this.modelBox && model && ['url', 'scale', 'upRotX'].every((k) => model[k] === this.model[k]);
     this.modelSig = sig;
     this.model = model;
+    this.modelError = null;
     if (!sameHouse) {   // another house: framed afresh, wherever the camera was left
       this.modelBox = null;
       this.framed = false;
@@ -347,8 +349,21 @@ export class VacuumScene {
       this.sight.reset();
       this.onParts?.();
     }).catch((err) => {
-      if (this.modelSig === sig) this.onModelError?.(err);
+      if (this.modelSig !== sig || this.disposed) return;
+      this.modelError = err;
+      if (!this.kept) this.framed = false;
+      this._modelChanged();
+      this.sight.reset();
+      this.onModelError?.();
     });
+  }
+
+  /**
+   * Whether the robot's own map is the house: no model, or one that didn't load. The map stands where that model
+   * would, so the camera's place and the pins kept with the model still show the same.
+   */
+  get bare() {
+    return !this.model || !!this.modelError;
   }
 
   _modelChanged() {
@@ -609,7 +624,7 @@ export class VacuumScene {
     clearGroup(this.labelGroup);
     const { cells = {}, rooms = {} } = this.map;
     const th = this.theme;
-    if (!this.model) {
+    if (this.bare) {
       const ids = Object.keys(cells).filter((id) => id !== WALL).sort((a, b) => a - b);
       ids.forEach((id, i) => {
         const tint = rooms[id] ? mix(th.bg, ROOM_COLORS[i % ROOM_COLORS.length], th.dark ? 0.35 : 0.28) : mix(th.bg, th.fg2, 0.12);
@@ -677,7 +692,7 @@ export class VacuumScene {
       blocks.material.opacity = 0.8;
       this.thingGroup.add(blocks);
     }
-    if (!this.model) {
+    if (this.bare) {
       const mat = new MeshStandardMaterial({ color: mix(th.bg, th.fg2, th.dark ? 0.45 : 0.35), roughness: 0.8, transparent: true, opacity: 0.85 });
       for (const f of furniture) {
         const h = FURNITURE_HEIGHT[f.type] ?? 0.6;
@@ -1074,10 +1089,10 @@ export class VacuumScene {
 
   /** Look at the house from one angle more, or from all those left now; not while there is no house yet. */
   _look(all = false) {
-    if (!this.xf || !this.map?.grid || (this.model && !this.modelBox)) return;
+    if (!this.xf || !this.map?.grid || (!this.bare && !this.modelBox)) return;
     const { left, top, size } = this.map.grid;
     this.sight[all ? 'finish' : 'step']({
-      scene: this.scene, house: this.model ? this.modelGroup : this.mapGroup, box: this._bounds(), floor: this.xf.floor,
+      scene: this.scene, house: this.bare ? this.mapGroup : this.modelGroup, box: this._bounds(), floor: this.xf.floor,
       tops: { walls: this._top('walls'), furniture: this._top('furniture') },
       rooms: () => Object.fromEntries(Object.keys(this.map.rooms ?? {}).filter((id) => this.map.cells?.[id]).map((id) => {
         const runs = this.map.cells[id], points = [];

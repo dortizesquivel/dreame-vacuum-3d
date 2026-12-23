@@ -2068,3 +2068,96 @@ test('⤓ downloads the floor plan, and with the camera\'s frames kept, a zip of
   expect(got.saved[1]).toEqual(['/api/dreame_vacuum_3d/house/vacuum.demo?fov=100&height=0.09&tilt=-8&authSig=x', expect.stringMatching(/^house-.*\.zip$/)]);
   expect(got.after).toMatch(/floor plan \(JSON\)/);
 });
+
+test('on small cards the buttons, the sliders and the camera leave each other in sight', async ({ page }) => {
+  const errors = await open(page, '&house=living-room&camera&lang=es');
+  await page.waitForFunction(() => window.demo.card._scene.modelBox);
+  await page.evaluate(() => window.demo.card._camera.toggle(true));
+  // The window's size and the map's height: a dashboard's wide card, a column, phones, and the lowest cards.
+  for (const [width, height] of [[1100, 420], [1100, 300], [1100, 200], [500, 420], [390, 420], [390, 300], [360, 800], [320, 420], [340, 200]]) {
+    await page.setViewportSize({ width, height: 900 });
+    const got = await page.evaluate(async (height) => {
+      const root = window.demo.card.shadowRoot, map = root.querySelector('.viewport'), q = (s) => root.querySelector(s);
+      map.style.height = `${height}px`;
+      root.querySelectorAll('.tools button').forEach((b) => { b.hidden = false; });   // a robot that has them all
+      // The camera's window glides to its new size: measured once it is there, however slow the machine.
+      map.getBoundingClientRect();
+      await Promise.all(q('.cam').getAnimations().map((a) => a.finished));
+      const m = map.getBoundingClientRect(), names = ['.views', '.heights', '.tools', '.zoom', '.cam'], wrong = [];
+      const box = Object.fromEntries(names.map((n) => [n, q(n).getBoundingClientRect()]));
+      const inside = (a, b) => a.left >= b.left && a.top >= b.top && a.right <= b.right && a.bottom <= b.bottom;
+      const whole = box['.cam'].width > m.width - 30 && box['.cam'].height > m.height - 30;   // it took the map: only its own buttons count
+      for (const n of names) if (!inside(box[n], m)) wrong.push(`${n} leaves the map`);
+      names.forEach((a, i) => names.slice(i + 1).forEach((b) => {
+        const [p, r] = [box[a], box[b]];
+        if (whole && b === '.cam') return;
+        if (p.left < r.right && r.left < p.right && p.top < r.bottom && r.top < p.bottom) wrong.push(`${a} under ${b}`);
+      }));
+      for (const b of root.querySelectorAll('.tools button, .zoom button, .views button, .cam-bar button')) {
+        const r = b.getBoundingClientRect(), bar = b.closest('.seg, .cam');
+        if (!b.offsetParent) continue;
+        if (r.width < 28 || r.height < 28 || !inside(r, bar.getBoundingClientRect())) wrong.push(`${b.getAttribute('aria-label')} ${Math.round(r.width)}x${Math.round(r.height)}`);
+      }
+      if (q('.heights input').getBoundingClientRect().height < 20) wrong.push('no slider left');
+      return { whole, wrong };
+    }, height);
+    expect(got.wrong, `${width}x${height}`).toEqual([]);
+    expect(got.whole, `${width}x${height}`).toBe(height < 260 || (width < 500 && height < 360));
+  }
+  expect(errors).toEqual([]);
+});
+
+test('the tips of the zoom\'s buttons fit in a narrow card', async ({ page }) => {
+  await open(page, '&house=flat&lang=es&camera');
+  await page.evaluate(() => window.demo.card._camera.toggle(true));
+  for (const width of [1100, 400, 340]) {
+    await page.setViewportSize({ width, height: 900 });
+    const off = await page.evaluate(async () => {
+      await new Promise((r) => setTimeout(r, 100));
+      const root = window.demo.card.shadowRoot, map = root.querySelector('.viewport').getBoundingClientRect();
+      return [...root.querySelectorAll('.zoom button')].flatMap((b) => {
+        const tip = getComputedStyle(b, '::after'), from = getComputedStyle(b).position === 'static' ? b.parentElement : b;
+        const left = from.getBoundingClientRect().left + from.clientLeft + parseFloat(tip.left);
+        const right = left + parseFloat(tip.width) + parseFloat(tip.paddingLeft) + parseFloat(tip.paddingRight);
+        return left >= map.left && right <= map.right ? [] : [`${b.getAttribute('aria-label')}: ${Math.round(left - map.left)} to ${Math.round(right - map.left)} of ${Math.round(map.width)}`];
+      });
+    });
+    expect(off, String(width)).toEqual([]);
+  }
+  // And over the camera's window, which opens just above the bar there.
+  const above = await page.evaluate(() => {
+    const root = window.demo.card.shadowRoot, z = (s) => Number(getComputedStyle(root.querySelector(s)).zIndex);
+    root.querySelector('[data-zoom="in"]').focus({ focusVisible: true });
+    return z('.zoom') > z('.cam');
+  });
+  expect(above).toBe(true);
+});
+
+test('a model that does not load leaves the robot\'s own map, where the model would be, and says why', async ({ page }) => {
+  await page.route('**/*.glb', (route) => route.fulfill({ status: 404, body: 'gone' }));
+  await open(page, '&house=living-room');
+  const card = page.locator('dreame-vacuum-3d-card'), note = card.locator('.note');
+  await expect(note).toHaveText(/^Could not load the 3D model, so this is the robot's own map\. .*404/);
+  await run(page, 3);   // the next maps don't wipe it, nor does it cover the map
+  await expect(note).toBeVisible();
+  await expect(card.locator('.status')).toBeHidden();
+  await expect(card.locator('.heights')).toBeHidden();
+  const drawn = () => page.evaluate(() => {
+    const { _scene: s, _config: c } = window.demo.card, dock = s.xf.point(...s.map.dock);
+    s.camera.updateMatrixWorld();
+    const seen = s._bounds().getCenter(s.controls.target.clone()).project(s.camera);
+    return { map: s.mapGroup.children.length, off: Math.hypot(dock[0] - c.model.dock.position[0], dock[1] - c.model.dock.position[2]),
+      centred: Math.abs(seen.x) < 0.5 && Math.abs(seen.y) < 0.5 };
+  });
+  await expect.poll(async () => (await drawn()).centred).toBe(true);
+  const got = await drawn();
+  expect(got.map).toBeGreaterThan(1);
+  expect(got.off).toBeLessThan(0.001);   // so the camera's place and the pins kept with the model still show the same
+  // The file is back, at another address: the model, its sliders, and no line under the map.
+  await page.unroute('**/*.glb');
+  await page.evaluate(() => { const { card } = window.demo, s = card._scene; s.setModel({ ...card._config.model, url: `${card._config.model.url}?again` }); });
+  await page.waitForFunction(() => window.demo.card._scene.modelBox);
+  await expect(note).toBeHidden();
+  await expect(card.locator('.heights')).toBeVisible();
+  expect((await page.evaluate(() => window.demo.card._scene.mapGroup.children.length))).toBe(0);
+});
