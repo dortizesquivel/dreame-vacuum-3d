@@ -147,7 +147,7 @@ class ValetudoAI:
         self.summaries: dict[int, Record] = {}  # by the cleaning's start
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._queued: set[str] = set()
-        # Each photo being described, so the card's tap waits for it instead of asking again
+        # Each photo's last question, so a tap on the card while it is under way waits for it instead of asking again
         self._describing: dict[str, asyncio.Task[Record | None]] = {}
         # Photos that couldn't be described: how many times, and when to try again (not on every map: each try
         # fetches the photo, and the robot allows few of those, which the card's drawer needs too)
@@ -283,11 +283,10 @@ class ValetudoAI:
             return known
         if not self.task or not PHOTO_ID.match(photo) or o is None:
             return None
-        if (pending := self._describing.get(photo)) is None:
+        if (pending := self._describing.get(photo)) is None or pending.done():
             pending = self._describing[photo] = self._entry.async_create_background_task(
                 self._hass, self._describe(photo, o), f"{DOMAIN} ai obstacle"
             )
-            pending.add_done_callback(lambda _: self._describing.pop(photo, None))
         return await asyncio.shield(pending)
 
     async def _describe(self, photo: str, o: dict[str, Any]) -> Record | None:
