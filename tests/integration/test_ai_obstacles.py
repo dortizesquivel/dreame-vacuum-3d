@@ -119,6 +119,33 @@ async def test_a_tap_while_it_is_described_waits_for_that_answer(
     assert len(asked) == 1 and len(puts) == 1 and len(notes) == 1
 
 
+async def test_another_thing_on_the_same_spot_later_is_described_again(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Valetudo's id says what is where: other shoes left there another day have the last ones' id, and a new photo."""
+    asked: list[str] = []
+
+    async def ask(*_: Any, **__: Any) -> Any:
+        asked.append("x")
+        return {"thing": f"Shoes {len(asked)}", "description": "", "pick_up": True}
+
+    monkeypatch.setattr(valetudo_ai, "ask", ask)
+    entry = await _setup(hass, aioclient_mock)
+    ai = entry.runtime_data.ai
+    await _until(lambda: ONE in ai.obstacles)
+
+    later = vmap()
+    for e in later["entities"]:
+        if e["type"] == "obstacle":
+            e["metaData"]["image"] = "/data/record/2.jpg"
+    await entry.runtime_data.map.update(later)
+    assert (await ai.describe_obstacle(ONE))["thing"] == "Shoes 1"  # minutes later: the robot looked at it again
+    ai.obstacles[ONE]["t"] -= valetudo_ai.ANOTHER_AFTER
+    assert (await ai.describe_obstacle(ONE))["thing"] == "Shoes 2"
+    await entry.runtime_data.map.update(later)
+    assert (await ai.describe_obstacle(ONE))["thing"] == "Shoes 2" and len(asked) == 2
+
+
 async def test_a_model_that_never_answers_lets_the_others_through(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_ws_client: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

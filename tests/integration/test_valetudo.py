@@ -25,7 +25,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, flush_
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 import voluptuous as vol
 
-from custom_components.dreame_vacuum_3d.const import BACKEND_VALETUDO, CONF_BACKEND, CONF_CAMERA, DOMAIN
+from custom_components.dreame_vacuum_3d.const import BACKEND_VALETUDO, CONF_AI_NOTIFY, CONF_BACKEND, CONF_CAMERA, DOMAIN
 from custom_components.dreame_vacuum_3d.diagnostics import async_get_config_entry_diagnostics
 from custom_components.dreame_vacuum_3d.valetudo import (
     client as client_module,
@@ -549,6 +549,9 @@ async def test_diagnostics(hass: HomeAssistant, aioclient_mock: AiohttpClientMoc
     assert diag["map"]["rooms"] == 2
     assert "Kitchen" not in json.dumps(diag)
     assert diag["entry"]["data"][CONF_HOST] == "**REDACTED**"
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_AI_NOTIFY: ["mobile_app_jane_doe"]})
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["entry"]["options"][CONF_AI_NOTIFY] == "**REDACTED**"  # it says whose phone
 
 
 async def test_camera_relay(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, hass_client) -> None:

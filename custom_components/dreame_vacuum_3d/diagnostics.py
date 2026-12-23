@@ -15,7 +15,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 
-from .const import BACKEND_VALETUDO, CONF_AUTH, CONF_BACKEND, CONF_DID
+from .const import BACKEND_VALETUDO, CONF_AI_NOTIFY, CONF_AUTH, CONF_BACKEND, CONF_DID
 
 # Keys stripped from the config entry (and nested auth) before export.
 TO_REDACT = {
@@ -32,6 +32,7 @@ TO_REDACT = {
     "pass_token",
     "user_id",
     "client_id",
+    CONF_AI_NOTIFY,  # mobile_app_<whose phone>
 }
 
 

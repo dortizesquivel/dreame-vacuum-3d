@@ -295,6 +295,7 @@ export class VacuumScene {
   // ---------- configuration ----------
 
   setTheme(theme) {
+    if (JSON.stringify(theme) === JSON.stringify(this.theme)) return;
     this.theme = theme;
     this.robot.userData.body.material.color.set(theme.dark ? '#d9dce1' : '#f4f5f7');
     this.robot.userData.mark.material.color.set(theme.accent);
@@ -380,10 +381,11 @@ export class VacuumScene {
    */
   setMap(map) {
     this.map = map;
-    if (!map?.dock || !this.theme) return;
-    const dockSig = map.dock.join();
+    // A house model is placed by the dock; the robot's own map stands by itself, with a dock or without.
+    if (!map || !this.theme || (this.model && !map.dock)) return;
+    const dockSig = String(map.dock);
     if (!this.xf || this.xf.dockSig !== dockSig) {
-      this.xf = { ...robotToModel(map.dock, this.model), dockSig };
+      this.xf = { ...robotToModel(map.dock ?? [0, 0, 0], this.model), dockSig };
       this.sight.reset(true);
       this.mapSig = this.overlaySig = this.thingSig = this.restrictSig = this.marginSig = '';
       this._buildStuck();
@@ -415,7 +417,8 @@ export class VacuumScene {
     }
     this._setPath(map.path);
     this._buildMargins();
-    this._setPose(map.robot ?? map.dock, this._pathSince(map.path));
+    const pose = map.robot ?? map.dock;
+    if (pose) this._setPose(pose, this._pathSince(map.path));
     this.shownPoints = null;
     this._revealPath();
     for (const l of this.labelGroup.children) l.element.dataset.current = String(l.userData.id === map.room);
@@ -631,7 +634,7 @@ export class VacuumScene {
         this.mapGroup.add(this._rectMesh(cells[id], this.xf.floor, tint, 1));
       });
       if (cells[WALL]) this.mapGroup.add(this._wallMesh(cells[WALL], MAP_WALL, mix(th.bg, th.fg, th.dark ? 0.55 : 0.35)));
-      this.mapGroup.add(this._dockMesh());
+      if (this.map.dock) this.mapGroup.add(this._dockMesh());
     }
     for (const [id, r] of Object.entries(rooms)) {
       if (!r.name || !cells[id]) continue;

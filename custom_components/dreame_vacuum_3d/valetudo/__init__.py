@@ -105,8 +105,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     async def options_changed(_hass: HomeAssistant, _entry: ConfigEntry) -> None:
         # The options are read as they're needed; the map says now whether the AI is on, and the timers' notices
-        # follow the AI task and the lead; the 3D model's frames go when they're turned off.
+        # follow the AI task and the lead; the AI's look through the camera, and the 3D model's frames, stop when
+        # they're turned off.
         live_map.refresh()
+        ai.follow_options()
         await ai.read_timers()
         await views.options_changed()
 

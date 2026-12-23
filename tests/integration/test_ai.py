@@ -510,6 +510,36 @@ async def test_frames_that_fail(
     assert ai.sightings == []
 
 
+@pytest.mark.parametrize("off", [CONF_CAMERA, CONF_AI_INVENTORY, CONF_AI_TASK])
+async def test_turned_off_halfway_it_stops_looking(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, answers, monkeypatch, off: str
+) -> None:
+    """The camera, the look around or the AI turned off while it cleans closes the camera; on again, it opens."""
+    open_now: list[int] = []
+
+    async def camera(hass, client, every):
+        open_now.append(1)
+        try:
+            await asyncio.Event().wait()
+            yield b""  # pragma: no cover
+        finally:
+            open_now.pop()
+
+    monkeypatch.setattr(valetudo_ai, "frames", camera)
+    async_mock_service(hass, "persistent_notification", "create")  # the summary after the cleaning
+    entry = await _setup(hass, aioclient_mock, **{CONF_AI_INVENTORY: True})
+    on = dict(entry.options)
+    await _robot(hass, entry, "cleaning")
+    await _until(lambda: open_now)
+    hass.config_entries.async_update_entry(entry, options={**on, off: None if off == CONF_AI_TASK else False})
+    await _until(lambda: not open_now)
+    assert entry.runtime_data.ai._frames is None
+    hass.config_entries.async_update_entry(entry, options=on)
+    await _until(lambda: open_now)
+    await _robot(hass, entry, "docked")
+    await _until(lambda: not open_now)
+
+
 async def test_lasting_frames_open_the_camera_again(monkeypatch, caplog) -> None:
     """A stream that drops is opened again, and one that can't be opened is tried again, later each time."""
     caplog.set_level(logging.INFO, logger=frames_module.__name__)
