@@ -2,8 +2,8 @@ import { LiveCamera } from './camera.js';
 import { margins } from './margins.js';
 import { appendPath, normalizeModel, roomAt, routineRooms } from './model.js';
 import { EYE, VacuumScene, rectCorners } from './scene.js';
-import { readTheme } from './theme.js';
-import { thingLabel } from './things.js';
+import { readTheme, readableColors } from './theme.js';
+import { thingIcon, thingLabel, thingName } from './things.js';
 
 const DOMAIN = 'dreame_vacuum_3d';
 // What a robot offers, in the map's messages with the rooms: room edits, the AI, camera frames for a 3D model.
@@ -115,6 +115,12 @@ const STRINGS = {
     cameraOff: "Turn on the live camera in the integration's options.",
     cameraNoStream: "The robot's camera isn't streaming: turn it on in Valetudo (Robot settings → Misc → Camera).",
     cameraNotValetudo: 'Only a robot on Valetudo has a live camera.',
+    roomNames: 'The rooms\' names', places: 'Rooms, and what the robot found',
+    mapKeys: 'Map of the house. The arrows move it, with Shift they turn it; + and − zoom.',
+    pointKeys: 'The arrows move the cursor over the floor, with Shift in small steps. Enter picks the spot.',
+    zoneKeys: 'The arrows move the cursor over the floor, with Shift in small steps. Enter sets one corner, then the other.',
+    wallKeys: 'The arrows move the cursor over the floor, with Shift in small steps. Enter sets one end, then the other.',
+    tapKeys: 'Enter twice on the same spot picks what is there.', fromHere: 'From here: {place}',
   },
   es: {
     noEntity: 'Pon en "entity" una aspiradora de Dreame Vacuum 3D.',
@@ -160,6 +166,12 @@ const STRINGS = {
     cameraOff: 'Activa la cámara en directo en las opciones de la integración.',
     cameraNoStream: 'La cámara del robot no está emitiendo: actívala en Valetudo (Ajustes del robot → Varios → Cámara).',
     cameraNotValetudo: 'Solo un robot con Valetudo tiene cámara en directo.',
+    roomNames: 'Los nombres de los cuartos', places: 'Cuartos, y lo que ha encontrado el robot',
+    mapKeys: 'Mapa de la casa. Las flechas lo mueven, con Mayús lo giran; + y − acercan y alejan.',
+    pointKeys: 'Las flechas mueven el cursor por el suelo, con Mayús a pasos cortos. Intro elige el punto.',
+    zoneKeys: 'Las flechas mueven el cursor por el suelo, con Mayús a pasos cortos. Intro marca una esquina y después la otra.',
+    wallKeys: 'Las flechas mueven el cursor por el suelo, con Mayús a pasos cortos. Intro marca un extremo y después el otro.',
+    tapKeys: 'Intro dos veces en el mismo sitio elige lo que haya ahí.', fromHere: 'Desde aquí: {place}',
   },
 };
 
@@ -172,6 +184,9 @@ const STYLE = `
     --dv-fill-hover: color-mix(in srgb, var(--primary-text-color) 12%, transparent);
     --dv-tonal: color-mix(in srgb, var(--primary-color) 16%, transparent);
     --dv-glass: color-mix(in srgb, var(--dv-surface) 80%, transparent);
+    /* The accent, the red and the softer text as they can be read: the card works them out from the theme (readableColors). */
+    --dv-accent: var(--primary-color); --dv-accent-text: var(--primary-color); --dv-soft: var(--secondary-text-color);
+    --dv-error: var(--error-color, #db4437); --dv-error-text: var(--error-color, #db4437);
     --dv-ease: cubic-bezier(.2, .8, .2, 1); --dv-play: ${PLAY}; }
   ha-card { overflow: hidden; }
   /* Full screen: a popover over the whole page, whatever the dashboard puts around the card. The map takes the height the
@@ -189,8 +204,11 @@ const STYLE = `
   /* A phone lying down: an open drawer needs the routines' height. */
   @media (max-height: 500px) { ha-card[data-full] > .panel:not([hidden]) ~ .routines { display: none; } }
   button { -webkit-tap-highlight-color: transparent; }
-  button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+  :is(button, input, canvas, .panel):focus-visible { outline: 2px solid var(--dv-accent-text); outline-offset: 2px; }
+  :is(canvas, .panel):focus-visible { outline-offset: -3px; }
+  :is(canvas, .panel):focus:not(:focus-visible) { outline: none; }
   [hidden] { display: none !important; }
+  .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }   /* for screen readers */
 
   /* The header: who and how it is on the left, what to tell it on the right. */
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 12px 12px 16px; min-height: 40px; }
@@ -199,16 +217,16 @@ const STYLE = `
     text-overflow: ellipsis; white-space: nowrap; }
   /* On a narrow card what it is doing ends in an ellipsis; the battery always shows. */
   .chip { display: flex; align-items: center; min-width: 0; white-space: nowrap; font-size: 13px; line-height: 1.4;
-    color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+    color: var(--dv-soft); font-variant-numeric: tabular-nums; }
   .chip[hidden] { display: none; }
   .chip .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .chip .bat { flex: none; }
   .chip .bat:empty { display: none; }
   .chip .what:not(:empty) + .bat::before { content: "·"; margin: 0 .4em; }
   .chip::before { content: ""; flex: none; margin-right: 7px; width: 8px; height: 8px; border-radius: 50%;
-    background: var(--secondary-text-color); opacity: .6; }
+    background: var(--dv-soft); opacity: .6; }
   .chip[data-active="true"]::before { background: var(--primary-color); opacity: 1; animation: dv-pulse 2s ease-out infinite; }
-  .chip[data-warn="true"] { color: var(--error-color, #db4437); }
+  .chip[data-warn="true"] { color: var(--dv-error-text); }
   .chip[data-warn="true"]::before { background: var(--error-color, #db4437); opacity: 1; animation: none; }
   @keyframes dv-pulse { from { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary-color) 55%, transparent); }
     70%, to { box-shadow: 0 0 0 6px transparent; } }
@@ -217,8 +235,8 @@ const STYLE = `
     color: var(--primary-text-color); background: var(--dv-fill); transition: background-color .15s, transform .15s var(--dv-ease); }
   .ctl button:hover { background: var(--dv-fill-hover); }
   /* Start or pause is the one thing most people come for: the filled button. */
-  .ctl [data-cmd="toggle"] { color: var(--text-primary-color, #fff); background: var(--primary-color); }
-  .ctl [data-cmd="toggle"]:hover { background: color-mix(in srgb, var(--primary-color) 88%, var(--primary-text-color)); }
+  .ctl [data-cmd="toggle"] { color: var(--text-primary-color, #fff); background: var(--dv-accent); }
+  .ctl [data-cmd="toggle"]:hover { background: color-mix(in srgb, var(--dv-accent) 88%, #000); }
   .ctl button:active { transform: scale(.94); }
   .ctl button:disabled { color: var(--disabled-text-color, #bdbdbd); cursor: default; background: var(--dv-fill); transform: none; }
   .ctl svg { width: 22px; height: 22px; fill: currentColor; }
@@ -230,17 +248,17 @@ const STYLE = `
   .labels { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
   .room { font-size: 11px; font-weight: 500; line-height: 1.3; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
     color: var(--primary-text-color); background: var(--dv-glass); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
-  .room[data-current="true"] { color: var(--text-primary-color, #fff); background: var(--primary-color); }
+  .room[data-current="true"] { color: var(--text-primary-color, #fff); background: var(--dv-accent); }
   .thing { font-size: 11px; font-weight: 500; line-height: 1.3; padding: 3px 8px; border-radius: 999px; white-space: nowrap; color: #1a1a1a;
     background: color-mix(in srgb, var(--warning-color, #ffa600) 85%, white); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
-  .thing[data-warn="true"] { color: #fff; background: var(--error-color, #db4437); }
+  .thing[data-warn="true"] { color: #fff; background: var(--dv-error); }
   .thing[data-ignored="true"] { opacity: .55; text-decoration: line-through; }
   /* How close the robot went (camera.margins): under the obstacle's own tag, in the ring's colour. */
-  .thing.margin { margin-top: 24px; padding: 1px 7px; color: var(--primary-color); background: var(--card-background-color, #fff);
+  .thing.margin { margin-top: 24px; padding: 1px 7px; color: var(--dv-accent-text); background: var(--card-background-color, #fff);
     border: 1.5px solid currentColor; box-shadow: none; pointer-events: none; }
   .badge[data-warn="false"] { color: var(--primary-text-color); background: color-mix(in srgb, var(--dv-surface) 92%, transparent); }
   .status { position: absolute; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px;
-    text-align: center; font-size: 14px; line-height: 1.4; color: var(--secondary-text-color);
+    text-align: center; font-size: 14px; line-height: 1.4; color: var(--dv-soft);
     background: color-mix(in srgb, var(--dv-surface) 86%, transparent); }
   .status[data-wait="true"]::before { content: ""; width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--dv-fill-hover);
     border-top-color: var(--primary-color); animation: dv-spin .9s linear infinite; }
@@ -252,12 +270,12 @@ const STYLE = `
     color: var(--primary-text-color); background: none; border: 0; border-radius: 10px; padding: 0 12px; min-height: 36px; min-width: 36px;
     cursor: pointer; transition: background-color .15s, color .15s; }
   .seg button:hover { background: var(--dv-fill-hover); }
-  .seg button[aria-pressed="true"] { color: var(--text-primary-color, #fff); background: var(--primary-color); }
+  .seg button[aria-pressed="true"] { color: var(--text-primary-color, #fff); background: var(--dv-accent); }
   .seg svg { width: 20px; height: 20px; fill: currentColor; }
   .views { top: 10px; right: 10px; }
   /* The model's walls and its furniture, lowered from full height down to the floor: sliders standing under the views, up is taller. */
   .heights { top: 64px; right: 10px; padding: 10px 4px 8px; height: min(186px, calc(100% - 74px)); }
-  .heights label { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; color: var(--secondary-text-color); }
+  .heights label { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; color: var(--dv-soft); }
   .heights label[hidden] { display: none; }
   .heights svg { width: 18px; height: 18px; flex: none; }
   .heights input { writing-mode: vertical-lr; direction: rtl; width: 28px; flex: 1; min-height: 0; margin: 0;
@@ -268,10 +286,10 @@ const STYLE = `
   .tools button { padding: 0; width: 40px; min-height: 0; }
   /* Moving about the map: small, under the tools, away from the dock (most docks sit by a wall, not under the tools). */
   .zoom { bottom: 10px; left: 10px; }
-  .zoom button { padding: 0; width: 36px; color: var(--secondary-text-color); }
+  .zoom button { padding: 0; width: 36px; color: var(--dv-soft); }
   .zoom button:hover { color: var(--primary-text-color); }
   /* The pin and the names: on, coloured, and their tip still says what a press does. */
-  .zoom button[aria-pressed="true"] { color: var(--primary-color); background: none; }
+  .zoom button[aria-pressed="true"] { color: var(--dv-accent-text); background: var(--dv-tonal); }
   /* What a tool is for, beside it: for a mouse over it or the keyboard on it. */
   .tools button::after, .zoom button::after { content: attr(aria-label); position: absolute; top: 50%; z-index: 1; width: max-content;
     max-width: 200px; padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.35; text-align: left;
@@ -280,7 +298,7 @@ const STYLE = `
   .tools button::after { left: calc(100% + 12px); }
   .zoom button::after { top: auto; bottom: calc(100% + 12px); left: 0; transform: none; }
   .seg button[aria-pressed="true"]::after { display: none; }   /* its drawer says it now */
-  .zoom button[aria-pressed]::after { display: block; }
+  .zoom button[aria-pressed]::after { display: block; content: attr(data-tip); }
   .tools button:focus-visible::after, .zoom button:focus-visible::after { opacity: 1; visibility: visible; }
   @media (hover: hover) { .tools button:hover::after, .zoom button:hover::after { opacity: 1; visibility: visible; } }
   :is(.tools, .zoom):is(:hover, :has(:focus-visible)) { z-index: 5; }   /* over the camera's window */
@@ -329,6 +347,18 @@ const STYLE = `
     .viewport .cam, .viewport .heights:not([hidden]) ~ .cam:not([data-expanded="true"]) { inset: 10px; width: auto; aspect-ratio: auto; }
     .cam-bar [data-cam="expand"] { display: none; }
   }
+  /* By keyboard: what the keys do, while the map has them; and the rooms and what the robot found, as a list to pick from. */
+  .keys { position: absolute; z-index: 5; left: 50%; bottom: 62px; transform: translateX(-50%); box-sizing: border-box; width: max-content;
+    max-width: min(420px, calc(100% - 20px)); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1.35;
+    text-align: center; color: var(--dv-surface); background: var(--primary-text-color); box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
+    pointer-events: none; visibility: hidden; }
+  canvas[data-keys="true"] + .keys { visibility: visible; }
+  .places { top: 10px; left: 10px; right: 10px; z-index: 6; flex-wrap: wrap; max-height: calc(100% - 20px); overflow-y: auto;
+    background: var(--dv-surface); }
+  .places:not(:focus-within) { clip-path: inset(50%); pointer-events: none; }
+  .places button { display: inline-flex; align-items: center; gap: 6px; }
+  .places button:focus-visible { outline-offset: -2px; }
+  .places button[aria-pressed="true"]:focus-visible { outline-color: var(--text-primary-color, #fff); outline-offset: -4px; }
   .note { padding: 10px 16px; border-top: 1px solid var(--divider-color); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere;
     color: var(--primary-text-color); background: color-mix(in srgb, var(--warning-color, #ffa600) 16%, var(--dv-surface)); }
 
@@ -341,19 +371,20 @@ const STYLE = `
   @keyframes dv-open { from { opacity: 0; transform: translateY(-6px); } }
   .panel .msg { font-size: 15px; font-weight: 600; line-height: 1.35; color: var(--primary-text-color); text-wrap: pretty; }
   .panel .msg:empty { display: none; }
-  .panel .msg[data-error="true"] { display: flex; gap: 8px; font-size: 13px; font-weight: 500; color: var(--error-color, #db4437);
+  .panel .msg[data-error="true"] { display: flex; gap: 8px; font-size: 13px; font-weight: 500; color: var(--dv-error-text);
     padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--error-color, #db4437) 10%, transparent); }
   .panel .msg[data-error="true"]::before { content: "!"; flex: none; display: grid; place-items: center; width: 18px; height: 18px;
-    border-radius: 50%; font-size: 12px; font-weight: 700; color: var(--dv-surface); background: var(--error-color, #db4437); }
+    border-radius: 50%; font-size: 12px; font-weight: 700; color: var(--dv-surface); background: var(--dv-error-text); }
   .panel button { font: inherit; font-size: 14px; font-weight: 500; color: var(--primary-text-color); background: none; cursor: pointer;
     border: 0; border-radius: 999px; padding: 0 16px; min-height: 40px; transition: background-color .15s, color .15s, transform .15s var(--dv-ease); }
   .panel button:hover { background: var(--dv-fill); }
   .panel .photo { width: 100%; max-height: 260px; object-fit: contain; border-radius: 12px; background: #000; }
-  .panel .ai { display: grid; gap: 6px; font-size: 14px; line-height: 1.4; color: var(--secondary-text-color); }
+  .panel .ai { display: grid; gap: 6px; font-size: 14px; line-height: 1.4; color: var(--dv-soft); }
   .panel .ai b { color: var(--primary-text-color); font-weight: 500; }
   .panel .ai .chips { display: flex; flex-wrap: wrap; gap: 6px; }
   .panel .ai .chip { font-size: 12px; padding: 2px 10px; border-radius: 999px; background: var(--dv-fill); color: var(--primary-text-color); }
-  .panel .ai .chip[data-warn="true"] { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); }
+  .panel .ai .chip::before { display: none; }   /* the header's dot */
+  .panel .ai .chip[data-warn="true"] { color: var(--primary-text-color); background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); }
   .panel .ai ul { margin: 0; padding-left: 18px; }
   .panel .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
   .panel .kinds button { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; background: var(--dv-fill); }
@@ -363,12 +394,12 @@ const STYLE = `
   .panel .actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
   .panel .actions button { background: var(--dv-fill); }
   .panel .actions button:hover { background: var(--dv-fill-hover); }
-  .panel .actions .undo { margin-right: auto; padding: 0 12px; color: var(--secondary-text-color); background: none; }
+  .panel .actions .undo { margin-right: auto; padding: 0 12px; color: var(--dv-soft); background: none; }
   .panel .actions .second { color: var(--primary-text-color); background: var(--dv-tonal); }
   .panel .actions .second:hover { background: color-mix(in srgb, var(--primary-color) 26%, transparent); }
   .panel .actions button.primary { min-height: 44px; padding: 0 24px; font-weight: 600; color: var(--text-primary-color, #fff);
-    background: var(--primary-color); }
-  .panel .actions button.primary:hover { background: color-mix(in srgb, var(--primary-color) 88%, var(--primary-text-color)); }
+    background: var(--dv-accent); }
+  .panel .actions button.primary:hover { background: color-mix(in srgb, var(--dv-accent) 88%, #000); }
   .panel .actions button:active { transform: scale(.97); }
   .panel .actions button:disabled { opacity: .6; cursor: default; transform: none; }
   .panel .actions:has(.primary:not([hidden])) :is(.cancel, .second) { min-height: 44px; }
@@ -390,11 +421,11 @@ const STYLE = `
   .panel .list button:hover { background: var(--dv-fill-hover); }
   .panel .list button[data-start]::before { content: ""; grid-row: 1 / 3; width: 36px; height: 36px;
     background: var(--primary-color); -webkit-mask: var(--dv-play) center / contain no-repeat; mask: var(--dv-play) center / contain no-repeat; }
-  .panel .list button:disabled { color: var(--secondary-text-color); cursor: default; background: none; }
+  .panel .list button:disabled { color: var(--dv-soft); cursor: default; background: none; }
   .panel .list button:disabled::before { background: var(--disabled-text-color, #bdbdbd); }
   .panel .list .when { font-weight: 600; align-self: end; }
   .panel .list .when::first-letter { text-transform: uppercase; }
-  .panel .list .what { font-size: 12px; color: var(--secondary-text-color); align-self: start; overflow: hidden; text-overflow: ellipsis;
+  .panel .list .what { font-size: 12px; color: var(--dv-soft); align-self: start; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; }
   /* The dock's actions: tiles to tap, the icon above what it does. */
   .panel .list:has([data-station-entity]) { grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; max-height: none; overflow: visible; }
@@ -409,12 +440,12 @@ const STYLE = `
     min-height: 36px; padding: 0 14px; font-size: 13px; background: var(--dv-fill); }
   .panel :is(button.coverage, button.tune, button.look):hover { background: var(--dv-fill-hover); }
   .panel button.coverage::before { content: ""; width: 14px; height: 14px; border-radius: 50%; box-sizing: border-box;
-    border: 2px solid var(--secondary-text-color); }
-  .panel button.coverage[aria-pressed="true"] { color: var(--text-primary-color, #fff); background: var(--primary-color); }
-  .panel button.coverage[aria-pressed="true"]::before { border-color: currentColor; background: currentColor; box-shadow: inset 0 0 0 2px var(--primary-color); }
-  .panel :is(.tune, .look) svg { width: 18px; height: 18px; fill: currentColor; flex: none; color: var(--secondary-text-color); }
+    border: 2px solid var(--dv-soft); }
+  .panel button.coverage[aria-pressed="true"] { color: var(--text-primary-color, #fff); background: var(--dv-accent); }
+  .panel button.coverage[aria-pressed="true"]::before { border-color: currentColor; background: currentColor; box-shadow: inset 0 0 0 2px var(--dv-accent); }
+  .panel :is(.tune, .look) svg { width: 18px; height: 18px; fill: currentColor; flex: none; color: var(--dv-soft); }
   .panel .tune span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .panel .tune::after { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0 0; border: solid var(--secondary-text-color);
+  .panel .tune::after { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 2px 0 0; border: solid var(--dv-soft);
     border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s var(--dv-ease); }
   .panel .tune[aria-expanded="true"] { background: var(--dv-tonal); }
   .panel .tune[aria-expanded="true"]::after { transform: translateY(3px) rotate(225deg); }
@@ -422,7 +453,7 @@ const STYLE = `
   /* A setting: its name over its options, beside them when the card is wide. */
   .opts .field { display: grid; gap: 6px; }
   @container (min-width: 520px) { .opts .field { grid-template-columns: 88px 1fr; align-items: center; gap: 12px; } }
-  .opts .name { font-size: 13px; font-weight: 500; color: var(--secondary-text-color); }
+  .opts .name { font-size: 13px; font-weight: 500; color: var(--dv-soft); }
   /* The options: a track with a thumb that slides to the one picked, as on a dial. The thumb is a tint of the accent,
      so the picked option's name stays in the text colour: easy to read on any theme. */
   .opts .row { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 3px; border-radius: 14px;
@@ -434,7 +465,7 @@ const STYLE = `
     transition: left .28s cubic-bezier(.3, 1.2, .4, 1); }
   .opts .row:not([style*="--i"])::before { opacity: 0; }
   .opts .row button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 44px;
-    padding: 6px 4px; border-radius: 11px; font-size: 13px; font-weight: 500; color: var(--secondary-text-color); background: none; }
+    padding: 6px 4px; border-radius: 11px; font-size: 13px; font-weight: 500; color: var(--dv-soft); background: none; }
   .opts .row button:hover { background: none; }
   .opts .row button[aria-checked="true"] { color: var(--primary-text-color); font-weight: 600; }
   .opts .row button:disabled { opacity: .4; cursor: default; }
@@ -446,7 +477,7 @@ const STYLE = `
   .opts .meter i { width: 4px; border-radius: 2px; background: currentColor; opacity: .28; }
   .opts .meter i[data-on] { opacity: 1; }
   .opts [aria-checked="true"] .meter i[data-on] { background: var(--primary-color); }
-  .opts .note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--secondary-text-color); }
+  .opts .note { margin: 0; font-size: 12px; line-height: 1.4; color: var(--dv-soft); }
 
   /* The routines: one tap starts one. */
   .routines { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--divider-color); }
@@ -496,6 +527,18 @@ function cameraConfig(cam) {
   };
 }
 
+/** Whether the keyboard can be on it. */
+const usable = (el) => el.isConnected && !el.disabled && !el.closest('[hidden]');
+
+/** Along a group of buttons that is one Tab stop: the arrows, Home and End move between them, Enter or Space picks one. */
+function arrowKeys(e, group) {
+  const all = [...group.querySelectorAll('button:not(:disabled)')], i = all.indexOf(e.target.closest('button'));
+  const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: -1 }[e.key];
+  if (to == null || i < 0 || e.ctrlKey || e.metaKey || e.altKey) return;
+  e.preventDefault();
+  all.at(to % all.length).focus();
+}
+
 /** Make node `a` the same as `b`, keeping a's nodes where they have the same shape; where not, b's replace them. */
 function patch(a, b) {
   if (a.nodeName !== b.nodeName || a.childNodes.length !== b.childNodes.length) {
@@ -513,6 +556,7 @@ function patch(a, b) {
 
 class DreameVacuum3DCard extends HTMLElement {
   _seq = 0;   // bumped as the panel changes: an answer that comes after is stale
+  _announced = null;   // what the drawer said last, or null: closed
 
   static getStubConfig(hass) {
     const entity = Object.keys(hass?.states ?? {}).find((id) => id.startsWith('vacuum.'));
@@ -564,7 +608,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._themes = hass.themes;
       this._chosenTheme = hass.selectedTheme;
       this._applyTheme();
-      if (!first) requestAnimationFrame(() => this._applyTheme());   // the page may take its new colours just after saying so
+      requestAnimationFrame(() => this._applyTheme());   // the page may take its colours just after saying so
     }
     this._subscribe();
     this._scene?.setLanguage(this._lang());
@@ -585,6 +629,7 @@ class DreameVacuum3DCard extends HTMLElement {
 
   connectedCallback() {
     if (this._full) this._cover();   // the dashboard moved the card while full screen: it stays so
+    if (this._root && this._hass) this._applyTheme();
     this._mountScene();
     if (this._noWebgl) this._camera?.setOnScreen(true);   // else the scene's IntersectionObserver says so
     if (this._hass) this._subscribe();
@@ -662,9 +707,9 @@ class DreameVacuum3DCard extends HTMLElement {
     root.innerHTML = `
       <style>${STYLE}</style>
       <ha-card>
-        <div class="head"><div class="about"><div class="title"></div><div class="chip" role="status"></div></div>
-          <div class="ctl"><button type="button" data-cmd="toggle"><svg viewBox="0 0 24 24"><path></path></svg></button>
-          <button type="button" data-cmd="return_to_base"><svg viewBox="0 0 24 24"><path d="${ICONS.dock}"></path></svg></button></div></div>
+        <div class="head"><div class="about"><div class="title" role="heading" aria-level="2"></div><div class="chip" role="status"></div></div>
+          <div class="ctl"><button type="button" data-cmd="toggle">${svg('start')}</button>
+          <button type="button" data-cmd="return_to_base">${svg('dock')}</button></div></div>
         <div class="viewport">
           <div class="seg views">
             <button type="button" data-view="3d"></button>
@@ -692,17 +737,20 @@ class DreameVacuum3DCard extends HTMLElement {
             <button type="button" data-settings aria-pressed="false" hidden>${svg('settings')}</button>
             <button type="button" data-camera aria-pressed="false" hidden>${svg('camera')}</button>
           </div>
+          <div class="keys" aria-hidden="true"></div>
+          <div class="seg places" role="toolbar" hidden></div>
           <div class="status"></div>
         </div>
+        <div class="said" role="status"></div>
         <div class="note" role="status" hidden></div>
-        <div class="panel" hidden>
-          <div class="msg" aria-live="polite"></div>
+        <div class="panel" role="group" aria-labelledby="dv-msg" tabindex="-1" hidden>
+          <div class="msg" id="dv-msg"></div>
           <img class="photo" hidden alt="">
-          <div class="ai" hidden aria-live="polite"></div>
+          <div class="ai" hidden></div>
           <div class="kinds" hidden></div>
           <div class="list" hidden></div>
           <button type="button" class="look" hidden>${svg('look')}<span></span></button>
-          <button type="button" class="tune" hidden><svg viewBox="0 0 24 24"><path d="${ICONS.settings}"></path></svg><span></span></button>
+          <button type="button" class="tune" hidden>${svg('settings')}<span></span></button>
           <div class="opts" hidden></div>
           <button type="button" class="coverage" hidden></button>
           <div class="actions">
@@ -720,7 +768,8 @@ class DreameVacuum3DCard extends HTMLElement {
       msg: $('.panel .msg'), clean: $('.panel .clean'), cancel: $('.panel .cancel'), undo: $('.panel .undo'), routines: $('.routines'),
       list: $('.panel .list'), coverage: $('.panel .coverage'), opts: $('.panel .opts'), tune: $('.panel .tune'), look: $('.panel .look'),
       settings: $('[data-settings]'), history: $('[data-history]'), station: $('[data-station]'), second: $('.panel .second'),
-      camera: $('[data-camera]'), heights: $('.heights'), note: $('.note'), walls: $('[data-height="walls"]'), furniture: $('[data-height="furniture"]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai') };
+      camera: $('[data-camera]'), heights: $('.heights'), note: $('.note'), walls: $('[data-height="walls"]'), furniture: $('[data-height="furniture"]'), restrict: $('[data-restrict]'), kinds: $('.panel .kinds'), photo: $('.panel .photo'), ai: $('.panel .ai'),
+      keys: $('.keys'), places: $('.places'), said: $('.said') };
     this._els.photo.addEventListener('error', () => { this._els.photo.hidden = true; });
     this._els.camera.addEventListener('click', () => this._camera?.toggle());
     root.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
@@ -746,6 +795,7 @@ class DreameVacuum3DCard extends HTMLElement {
       const { height: part } = slider.dataset, share = Number(slider.value) / 100;
       this._scene?.setHeight(part, share);
       this._keep(heightKeys[part], share < 1 ? Math.round(share * 100) : null);
+      slider.setAttribute('aria-valuetext', `${slider.value} %`);
     }));
     root.querySelectorAll('[data-zoom]').forEach((b) => b.addEventListener('click', () => this._scene?.zoom(b.dataset.zoom === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP)));
     this._els.full.addEventListener('click', () => this._setFull(!this._full));
@@ -753,11 +803,25 @@ class DreameVacuum3DCard extends HTMLElement {
     root.querySelector('[data-zone]').addEventListener('click', () => this._setZoneMode(!this._zoneMode));
     root.querySelector('[data-point]').addEventListener('click', () => this._setPointMode(!this._pointMode));
     this._els.restrict.addEventListener('click', () => this._setRestrictMode(!this._restrict));
+    // A tool chosen with the keyboard goes on with it: on the map, to draw or pick there, or in the drawer.
+    root.querySelector('.tools').addEventListener('click', (e) => {
+      if (e.detail || !e.target.closest('button') || this._els.panel.hidden) return;   // a mouse, a finger, or closed
+      if (this._scene?.drawing) this._scene.focus();
+      else if (!this._els.camera.contains(e.target)) this._els.panel.focus({ preventScroll: true });
+    });
+    this._els.places.addEventListener('keydown', (e) => arrowKeys(e, this._els.places));
+    this._els.places.addEventListener('focusin', (e) => {   // its one Tab stop is where it was left
+      this._els.places.querySelectorAll('button').forEach((b) => { b.tabIndex = b === e.target ? 0 : -1; });
+    });
+    this._followFocus();
     this._els.kinds.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-kind]');
       if (b && this._restrict) { this._restrict.kind = b.dataset.kind; this._restrict.picked = null; this._renderRestrict(); }
     });
-    this._els.second.addEventListener('click', () => this._second?.());
+    this._els.second.addEventListener('click', (e) => {
+      this._second?.();
+      if (this._split && !e.detail) this._scene?.focus();   // by keyboard: on to draw the line
+    });
     this._els.history.addEventListener('click', () => {   // again closes the list; from a replay it goes back to the list
       if (this._els.history.getAttribute('aria-pressed') === 'true' && !this._els.list.hidden) this._pick(null);
       else this._showHistory();
@@ -779,7 +843,10 @@ class DreameVacuum3DCard extends HTMLElement {
       const b = e.target.closest('button[data-option]');
       if (b && !b.disabled) this._setOption(b.closest('[data-key]').dataset.key, b.dataset.option);
     });
-    this._els.opts.addEventListener('keydown', (e) => this._arrowKeys(e));
+    this._els.opts.addEventListener('keydown', (e) => {
+      const row = e.target.closest('.row');
+      if (row) arrowKeys(e, row);
+    });
     this._els.list.addEventListener('click', (e) => {
       const station = e.target.closest('button[data-station-entity]');
       if (station) { this._stationAction(station); return; }
@@ -799,11 +866,96 @@ class DreameVacuum3DCard extends HTMLElement {
     this._mountScene();
   }
 
+  /**
+   * The keyboard's way through the card: Escape closes what is open, and a focus that what had it takes away (hidden, or
+   * off while an answer comes) goes to the nearest thing. What the drawer says is announced here too: it changes in many
+   * places, and a region that appears with its words already in it isn't read out.
+   */
+  _followFocus() {
+    const { card, panel } = this._els;
+    card.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      const cam = this._camera?.open && this._camera.el.contains(e.target) ? this._camera : null;
+      if (!cam && panel.hidden) return;   // the page's: full screen, a dialog
+      e.preventDefault();
+      e.stopPropagation();
+      if (!cam) this._pick(null);
+      else if (cam.expanded) cam.setExpanded(false);
+      else cam.toggle(false);
+    });
+    card.addEventListener('focusin', (e) => {
+      this._inPanel = panel.contains(e.target) ? e.target : null;
+      if (!this._inPanel) this._opener = e.target;
+    });
+    card.addEventListener('focusout', (e) => { if (usable(e.target)) this._inPanel = null; });   // the person left it
+    new MutationObserver(() => {
+      const says = panel.hidden ? null : this._els.msg.textContent;
+      if (says !== this._announced) this._say((this._announced = says) ?? '');
+      this._keepFocus();
+    }).observe(panel, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'disabled'] });
+  }
+
+  _say(text) { this._els.said.textContent = text; }
+
+  _keepFocus() {
+    const had = this._inPanel, at = this._root.activeElement;
+    if (!had || (at === had && usable(had))) return;
+    if (at !== had && (at || document.activeElement !== document.body)) return;   // it is somewhere else by now
+    if (had.disabled && had.isConnected && !had.closest('[hidden]')) return;      // an answer is coming: it will be back
+    const to = usable(had) ? had : this._els.panel.hidden ? [this._opener, this._scene?.renderer.domElement].find((x) => x && usable(x)) : this._els.cancel;
+    to?.focus({ preventScroll: true });
+  }
+
+  /** By keyboard, where the cursor is on the map: the room it goes into, and with a corner set, how big what it draws is. */
+  _sayCursor({ at, corner }) {
+    const place = this._map?.rooms?.[roomAt(this._map, ...at)]?.name ?? this._t('spotFloor');
+    const m = (mm) => (Math.abs(mm) / 1000).toLocaleString(this._lang(), { maximumFractionDigits: 2 });
+    if (corner === at) this._say(this._t('fromHere', { place }));
+    else if (corner) this._say(`${m(at[0] - corner[0])} × ${m(at[1] - corner[1])} m, ${place}`);
+    else this._say(place);
+  }
+
+  /**
+   * The rooms, and what the robot found that a tap offers something about, as buttons: the keyboard's and a screen reader's
+   * way to what a tap on the map does. It shows while it has the focus.
+   */
+  _renderPlaces() {
+    const { places } = this._els, map = this._map, lang = this._lang(), rooms = map?.rooms ?? {};
+    const all = Object.entries(rooms).map(([id, r]) => ({ key: `room ${id}`, text: r.name ?? `#${id}`, act: () => this._pick(id) }));
+    for (const o of map?.obstacles ?? []) {
+      if (o.code == null && !o.photo) continue;
+      const room = map.grid && rooms[roomAt(map, o.x, o.y)]?.name;
+      all.push({ key: `thing ${o.photo ?? `${o.x},${o.y}`}`, icon: thingIcon(o.type), text: [thingName(o.type, lang), room].filter(Boolean).join(', '), act: () => this._offerObstacle(o) });
+    }
+    places.hidden = !all.length || !!this._scene?.drawing;
+    places.setAttribute('aria-label', this._t('places'));
+    this._places = new Map(all.map((p) => [p.key, p.act]));
+    const shown = all.map((p) => `${p.key} ${p.text}`).join('\n');
+    if (shown !== this._placesShown) {
+      this._placesShown = shown;
+      const at = places.contains(this._root.activeElement) ? this._root.activeElement.dataset.place : null;
+      places.replaceChildren(...all.map(({ key, icon, text }, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.place = key;
+        b.tabIndex = i ? -1 : 0;
+        if (icon) b.append(Object.assign(document.createElement('span'), { textContent: icon, ariaHidden: 'true' }));
+        b.append(Object.assign(document.createElement('span'), { textContent: text }));
+        b.addEventListener('click', () => this._places.get(key)?.());
+        return b;
+      }));
+      if (at) ([...places.children].find((b) => b.dataset.place === at) ?? places.firstChild)?.focus({ preventScroll: true });
+    }
+    for (const b of places.children) {
+      if (b.dataset.place.startsWith('room ')) b.setAttribute('aria-pressed', String((this._picked ?? []).includes(b.dataset.place.slice(5))));
+    }
+  }
+
   /** WebGL contexts are few per page: the scene lives only while the card is on the page, and draws only while it shows. */
   _mountScene() {
     if (this._scene || !this._root || !this.isConnected || this._noWebgl) return;
     try {
-      this._scene = new VacuumScene(this._els.viewport);
+      this._scene = new VacuumScene(this._els.viewport, this._els.keys);   // for the Tab key, after its tools and before its list
       this._configMargins = undefined;   // a new scene: the config says again
     } catch {
       this._noWebgl = true;
@@ -828,6 +980,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._follow = false;
       this._renderButtons();
     };
+    s.onCursor = (at) => this._sayCursor(at);
     if (this._full) s.setFull(this._full.aspect);
     this._configureScene();
     this._keptView();
@@ -917,7 +1070,10 @@ class DreameVacuum3DCard extends HTMLElement {
     note.hidden = !error;
     if (note.textContent !== text) note.textContent = text;
     furniture.parentElement.hidden = !this._scene?.parted;
-    for (const part of Object.keys(heightKeys)) this._els[part].value = String(this._height(part));
+    for (const part of Object.keys(heightKeys)) {
+      this._els[part].value = String(this._height(part));
+      this._els[part].setAttribute('aria-valuetext', `${this._height(part)} %`);
+    }
   }
 
   /** How tall the walls, or the furniture, are drawn, in % of the model's height, as the slider was left: 100 at first. */
@@ -948,6 +1104,7 @@ class DreameVacuum3DCard extends HTMLElement {
         onToggle: (open) => {
           this._scene?.setEyeCone(open, this._config.camera?.fov);
           this._renderButtons();
+          if (!open && this._camera.el.contains(this._root.activeElement)) this._els.camera.focus();   // closed from its own ✕
         },
         // What the robot knows, over its picture: drawn from where its camera is in the 3D scene.
         marks: (ctx) => !!this._scene?.drawEye(ctx, this._config.camera),
@@ -982,7 +1139,10 @@ class DreameVacuum3DCard extends HTMLElement {
   }
 
   _applyTheme() {
-    this._scene?.setTheme(readTheme(this, !!this._hass.themes?.darkMode));
+    if (!this.isConnected) return;   // off the page there are no colours to read: once on it again
+    const theme = readTheme(this, !!this._hass.themes?.darkMode);
+    for (const [name, color] of Object.entries(readableColors(theme))) this.style.setProperty(name, color);
+    this._scene?.setTheme(theme);
   }
 
   _renderButtons() {
@@ -992,15 +1152,18 @@ class DreameVacuum3DCard extends HTMLElement {
     r.querySelector('[data-follow]').textContent = this._t('follow');
     r.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(!this._follow && b.dataset.view === this._view)));
     r.querySelector('[data-follow]').setAttribute('aria-pressed', String(!!this._follow));
-    // The pin: pressed where the view's saved place is; its tip says what a press does there.
+    // The pin: pressed where the view's saved place is. Its name, like the names' button's, stays the same, since a screen
+    // reader says whether it is pressed; its tip says what a press does there.
     const pin = r.querySelector('[data-pin]'), s = this._scene, view = this._t(s?.view === 'plan' ? 'plan' : 'view3d');
     const pinned = !!s && !this._follow && s.isAt(s.homes[s.view]);
     pin.setAttribute('aria-pressed', String(pinned));
-    pin.setAttribute('aria-label', this._t(pinned ? 'unpin' : 'pin', { view }));
+    pin.setAttribute('aria-label', this._t('pin', { view }));
+    pin.dataset.tip = this._t(pinned ? 'unpin' : 'pin', { view });
     pin.disabled = !!this._follow;
     const names = r.querySelector('[data-labels]'), shown = this._labels();
     names.setAttribute('aria-pressed', String(shown));
-    names.setAttribute('aria-label', this._t(shown ? 'labelsOff' : 'labelsOn'));
+    names.setAttribute('aria-label', this._t('roomNames'));
+    names.dataset.tip = this._t(shown ? 'labelsOff' : 'labelsOn');
     r.querySelector('[data-zoom="in"]').setAttribute('aria-label', this._t('zoomIn'));
     r.querySelector('[data-zoom="out"]').setAttribute('aria-label', this._t('zoomOut'));
     this._els.full.setAttribute('aria-label', this._t(this._full ? 'unfull' : 'full'));
@@ -1021,10 +1184,23 @@ class DreameVacuum3DCard extends HTMLElement {
     this._els.camera.setAttribute('aria-label', this._t('camera'));
     this._els.camera.setAttribute('aria-pressed', String(!!this._camera?.open));
     this._camera?.render();
+    this._labelMap();
+    this._renderPlaces();
     r.querySelector('[data-station]').setAttribute('aria-label', this._t('station'));
     r.querySelector('[data-settings]').setAttribute('aria-label', this._t('settings'));
     r.querySelector('[data-cmd="return_to_base"]').setAttribute('aria-label', this._t('dock'));
     r.querySelector('[data-cmd="return_to_base"]').title = this._t('dock');
+  }
+
+  /** What the keys do on the map now: its name for a screen reader, and written over it while the keyboard is on it. */
+  _labelMap() {
+    const map = this._scene?.renderer.domElement;
+    if (!map) return;
+    const what = this._pointMode ? 'pointKeys' : this._zoneMode ? 'zoneKeys' : this._split || this._restrict?.kind === 'wall' ? 'wallKeys' : this._restrict ? 'zoneKeys' : 'mapKeys';
+    const text = this._t(what) + (this._restrict ? ` ${this._t('tapKeys')}` : '');
+    map.setAttribute('role', 'application');
+    map.setAttribute('aria-label', text);
+    this._els.keys.textContent = text;
   }
 
   _renderHead() {
@@ -1234,18 +1410,6 @@ class DreameVacuum3DCard extends HTMLElement {
     return field;
   }
 
-  /** Arrow keys move between a row's options, as in any radio group. */
-  _arrowKeys(e) {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    const b = e.target.closest('button[data-option]');
-    if (!step || !b) return;
-    e.preventDefault();
-    const all = [...b.parentElement.querySelectorAll('button:not(:disabled)')];
-    const next = all[(all.indexOf(b) + step + all.length) % all.length];
-    next?.focus();
-    next?.click();
-  }
-
   /** Change one of the robot's settings (it keeps it for the next cleanings too), or the passes of the next task. */
   async _setOption(key, option) {
     if (key === 'repeats') {
@@ -1304,6 +1468,7 @@ class DreameVacuum3DCard extends HTMLElement {
     this._els.status.textContent = text;
     this._els.status.hidden = !text;
     this._els.status.dataset.wait = String(wait);
+    if (text && !wait) this._say(text);
   }
 
   /** What stands in the map's place while there is none to show, or nothing over it. */
@@ -1348,6 +1513,7 @@ class DreameVacuum3DCard extends HTMLElement {
     if (!this._replaying) this._scene?.setMap(this._map);   // a replay shows a past cleaning meanwhile
     if (first || 'rooms' in message) this._labelRoutines();
     if ('rooms' in message) this._dropLostRooms();
+    if (this._els && (first || 'rooms' in message || 'obstacles' in message)) this._renderPlaces();
     if (this._root && (first || 'rooms' in message)) this._labelDownload();
     if (this._els && (first || 'restrictions' in message)) this._els.restrict.hidden = !this._map.restrictions;
     if (this._hass) this._renderHead();
@@ -1538,8 +1704,12 @@ class DreameVacuum3DCard extends HTMLElement {
     const colour = { no_go: 'var(--error-color, #db4437)', no_mop: '#b44dff', wall: 'var(--error-color, #db4437)' };
     panel.hidden = false;
     kinds.hidden = false;
-    kinds.innerHTML = ['no_go', 'no_mop', 'wall'].map((k) =>
-      `<button type="button" data-kind="${k}" aria-pressed="${k === kind}" style="--kind: ${colour[k]}">${this._t(k)}</button>`).join('');
+    if (!kinds.firstChild) kinds.innerHTML = Object.keys(colour).map((k) => `<button type="button" data-kind="${k}" style="--kind: ${colour[k]}"></button>`).join('');
+    for (const b of kinds.children) {
+      b.textContent = this._t(b.dataset.kind);
+      b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+    }
+    this._labelMap();
     const count = this._t('restrictCount', { no_go: draft.no_go.length, no_mop: draft.no_mop.length, walls: draft.walls.length });
     msg.dataset.error = 'false';
     const name = picked && this._t(picked.kind === 'walls' ? 'wall' : picked.kind);
@@ -1658,6 +1828,7 @@ class DreameVacuum3DCard extends HTMLElement {
     if (d.pick_up) chip(this._t('aiPickUp'));
     if (d.avoid === false) chip(this._t('aiGoOver'));
     box.replaceChildren(line, ...(chips.childNodes.length ? [chips] : []));
+    this._say([line, ...chips.childNodes].map((x) => x.textContent).join('. '));
   }
 
   /** With the AI on: what the robot's camera last saw in a room, with that frame. */
@@ -1681,6 +1852,7 @@ class DreameVacuum3DCard extends HTMLElement {
     }
     ai.replaceChildren(Object.assign(document.createElement('span'), { textContent: this._t('aiSeenHere', { when }) }), list);
     ai.hidden = false;
+    this._say([...ai.querySelectorAll('span, li')].map((x) => x.textContent).join('. '));
     if (seen.picture) {
       try {
         const { path } = await this._hass.callWS({ type: 'auth/sign_path', path: seen.picture, expires: 60 });
@@ -1933,6 +2105,7 @@ class DreameVacuum3DCard extends HTMLElement {
       this._split = null;
       this._scene?.setRestrictMode(null);
       this._scene?.setRestrictions(null);
+      if (this._root) this._labelMap();
     }
     if (id == null && this._restrict) {
       this._restrict = null;
@@ -1967,6 +2140,7 @@ class DreameVacuum3DCard extends HTMLElement {
   _offerRooms() {
     const rooms = this._map?.rooms ?? {};
     this._scene?.select(this._picked);
+    if (this._els) this._renderPlaces();
     const { panel, msg, clean, cancel } = this._els;
     panel.hidden = !this._picked.length;
     msg.dataset.error = 'false';
@@ -2007,6 +2181,7 @@ class DreameVacuum3DCard extends HTMLElement {
   /** The room picked, up close: the drawer closes, for the map to have its place. */
   _lookCloser() {
     const [room] = this._picked ?? [];
+    this._opener = this._scene?.renderer.domElement;   // the keyboard goes on to the map
     this._pick(null);
     if (room == null) return;
     this._follow = false;
@@ -2039,6 +2214,8 @@ class DreameVacuum3DCard extends HTMLElement {
     const name = this._map.rooms[room]?.name ?? `#${room}`;
     this._split = { room, line: null };
     this._scene?.setRestrictMode('wall');
+    this._labelMap();
+    this._renderPlaces();
     msg.textContent = this._t('splitHow', { room: name });
     clean.textContent = this._t('splitHere', { room: name });
     this._els.look.hidden = true;

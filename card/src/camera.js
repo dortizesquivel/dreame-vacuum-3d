@@ -54,7 +54,7 @@ export class LiveCamera {
     el.className = 'cam';
     el.hidden = true;
     el.innerHTML = `
-      <canvas width="640" height="480"></canvas>
+      <canvas width="640" height="480" role="img"></canvas>
       <canvas class="cam-marks" width="640" height="480" aria-hidden="true"></canvas>
       <div class="cam-msg" role="status"></div>
       <div class="cam-bar">
@@ -131,10 +131,12 @@ export class LiveCamera {
     this._live.textContent = this._t('cameraLive');
     const expand = this.el.querySelector('[data-cam="expand"]');
     expand.textContent = this.expanded ? '⤡' : '⤢';
-    expand.setAttribute('aria-label', this._t(this.expanded ? 'cameraShrink' : 'cameraExpand'));
+    expand.title = this._t(this.expanded ? 'cameraShrink' : 'cameraExpand');
+    expand.setAttribute('aria-label', expand.title);
     const close = this.el.querySelector('[data-cam="close"]');
     close.textContent = '✕';
-    close.setAttribute('aria-label', this._t('close'));
+    close.title = this._t('close');
+    close.setAttribute('aria-label', close.title);
     const marks = this.el.querySelector('[data-cam="marks"]');
     marks.hidden = !this._marks;
     marks.textContent = '◎';

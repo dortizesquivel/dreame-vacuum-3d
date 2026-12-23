@@ -1,7 +1,7 @@
 import {
   AdditiveBlending, Box3, BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DirectionalLight, DoubleSide, EdgesGeometry, Float32BufferAttribute,
   FrontSide, GreaterDepth, Group, HemisphereLight, InstancedMesh, LineBasicMaterial, LineSegments, Mesh, MeshBasicMaterial, MeshStandardMaterial, NormalBlending,
-  Object3D, PerspectiveCamera, Plane, Raycaster, RingGeometry, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer,
+  Object3D, PerspectiveCamera, Plane, PlaneGeometry, Raycaster, RingGeometry, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -44,6 +44,13 @@ const EYE_OCCLUSION_MS = 300;
 const EYE_NAME_HEIGHT = 0.08;   // m over the floor an obstacle's name points at, in the camera's picture   // how often a name checks whether a wall hides its obstacle
 // Room tints without a model: categorical, mixed into the card's background so they work on light and dark themes.
 const ROOM_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#c84fb4', '#d6a72a', '#4fb6c8', '#7a5fd6', '#d65f5f', '#5f9e3a', '#8a8a8a'];
+// The map by keyboard: where each arrow goes, [to the right, up] on the screen.
+const ARROWS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+const CURSOR_STEP = 250;        // mm an arrow moves the cursor over the floor; with Shift, CURSOR_FINE
+const CURSOR_FINE = 50;
+const KEY_ZOOM = 1.2;
+const KEY_PAN = 0.08;           // of the way from the camera to the house, each press
+const KEY_TURN = 24;            // px: as far as two fingers going that much would turn it
 const ease = (s) => (s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2);
 
 // Futuristic style, from the mmWave 3D Card: a hologram with glowing edges.
@@ -108,12 +115,13 @@ const NO_TOP = 1e6;              // m: walls at their full height, uncut
 const LOWEST = { walls: 0.1, furniture: 0.02 };   // m over the floor each can be cut down to: walls as tall as the robot, furniture gone
 
 export class VacuumScene {
-  constructor(container) {
+  /** container: where the map goes; before: what comes after the map in it, as the Tab key goes. */
+  constructor(container, before = container.firstChild) {
     this.container = container;
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true });   // throws without WebGL
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setClearColor(0x000000, 0);
-    container.prepend(this.renderer.domElement);
+    container.insertBefore(this.renderer.domElement, before);
     this.labels = new CSS2DRenderer();
     this.labels.domElement.className = 'labels';
     container.appendChild(this.labels.domElement);
@@ -121,7 +129,7 @@ export class VacuumScene {
     this.scene = new Scene();
     this.camera = new PerspectiveCamera(FOV, 1, 0.05, 300);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.enableDamping = true;
+    this.calm = window.matchMedia('(prefers-reduced-motion: reduce)');   // what isn't there to tell something stands still
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 0.8;
     this.controls.maxDistance = 80;
@@ -165,7 +173,7 @@ export class VacuumScene {
     this.labelGroup = new Group();
     this.robot = makeRobot();
     this.robot.visible = false;
-    this.effects = new FloorEffects(this.renderer, this.robot);
+    this.effects = new FloorEffects(this.renderer, this.robot, this.calm);
     this.badge = new CSS2DObject(document.createElement('div'));   // what the robot is doing, over it
     this.badge.element.className = 'thing badge';
     this.badge.position.y = 0.4;
@@ -223,11 +231,16 @@ export class VacuumScene {
     this.zones = [];                   // the zones drawn to clean, rectangles in the map's axes
     this.zoneGroup = new Group();      // those zones and the one being drawn
     this.draftGroup = new Group();     // the no-go zone, no-mop zone or wall being drawn
-    this.scene.add(this.zoneGroup, this.draftGroup);
+    this.cursorGroup = new Group();    // by keyboard, where on the floor a corner or a spot goes
+    this.cursor = null;                // that place, [x, y] in map mm
+    this.corner = null;                // by keyboard, the zone's or the wall's first corner, set
+    this.keyed = false;                // the map has the focus, from the keyboard: the cursor shows
+    this.scene.add(this.zoneGroup, this.draftGroup, this.cursorGroup);
     this.onRoomTap = null;     // (room id) => void
     this.onZone = null;        // ([x0, y0, x1, y1] in map mm) => void, when a zone has been drawn
     this.onPoint = null;       // ([x, y] in map mm) => void, a tap on the floor in point mode
     this.onObstacleTap = null; // (obstacle) => void, a tap on an obstacle's tag
+    this.onCursor = null;      // ({ at, corner }) => void, by keyboard: where the cursor is, and the corner set, in map mm
     this.pointMode = false;
     this.point = null;         // the point picked, drawn as a target on the floor
     this.onModelError = null;  // (error) => void
@@ -235,6 +248,7 @@ export class VacuumScene {
     this.raycaster = new Raycaster();
     this._down = null;
     this._onDown = (e) => {
+      this._keys(false);
       this._down = [e.clientX, e.clientY];
       this.dragged = false;   // farther than a tap
       if (!this.zoneMode && !this.restrictMode) return;
@@ -253,11 +267,19 @@ export class VacuumScene {
       if (!this.zoneMode) { this._tap(e); return; }
       const from = this._zoneFrom, to = this._floorAt(e);
       this._zoneFrom = null;
-      if (!from || !to) return;
-      const rect = zoneRect(from, to);
-      if (rect[2] - rect[0] >= MIN_ZONE && rect[3] - rect[1] >= MIN_ZONE) this.onZone?.(rect);
-      else this.showZone(null);
+      if (from && to && !this._drawn(from, to)) this.showZone(null);
     };
+    this._onFocus = () => { if (this.renderer.domElement.matches(':focus-visible')) this._keys(true); };
+    this._onBlur = () => this._keys(false);
+    this._onKey = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || !this._key(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    this.renderer.domElement.tabIndex = 0;
+    this.renderer.domElement.addEventListener('focus', this._onFocus);
+    this.renderer.domElement.addEventListener('blur', this._onBlur);
+    this.renderer.domElement.addEventListener('keydown', this._onKey);
     this.renderer.domElement.addEventListener('pointerdown', this._onDown);
     this.renderer.domElement.addEventListener('pointermove', this._onMove);
     this.renderer.domElement.addEventListener('pointerup', this._onUp);
@@ -682,7 +704,6 @@ export class VacuumScene {
       el.dataset.warn = String(!!kind.warn);
       el.dataset.ignored = String(!!o.ignored);
       el.textContent = thingLabel(o.type, this.lang);
-      el.title = Number.isFinite(o.confidence) ? `${el.textContent} · ${o.confidence} %` : el.textContent;
       const tag = new CSS2DObject(el);
       tag.position.set(X, floor + Math.max(0.25, h + 0.15), Z);
       // A tap on its tag offers what there is: to have the robot ignore it (the cloud's, with a code), its photo.
@@ -912,7 +933,7 @@ export class VacuumScene {
       this.controls.maxDistance = Math.max(80, d * 3);
     }
     this.framed = true;
-    if (instant || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    if (instant || this.calm.matches) {
       this.tween = null;
       this.camera.position.copy(pos);
       this.controls.target.copy(center);
@@ -1073,7 +1094,7 @@ export class VacuumScene {
 
   _glideTo(pos, target) {
     this._still();
-    this.tween = { t0: performance.now(), dur: 800, pos, target, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
+    this.tween = { t0: performance.now(), dur: this.calm.matches ? 1 : 800, pos, target, fromPos: this.camera.position.clone(), fromTarget: this.controls.target.clone() };
     this.dirty = true;
   }
 
@@ -1125,7 +1146,7 @@ export class VacuumScene {
     const off = this.camera.position.clone().sub(this.controls.target), r = off.length();
     const az = Math.atan2(off.x, off.z), el = Math.asin(off.y / r), to = this.turning;
     const [da, de] = [turn(az, to.az), to.el - el];
-    const left = Math.hypot(da, de), there = left < 0.01 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const left = Math.hypot(da, de), there = left < 0.01 || this.calm.matches;
     to.speed = Math.min(to.speed + 1.5 * dt, TURN_SPEED, 1.8 * left + 0.02);   // it starts and stops gently
     const share = there ? 1 : Math.min(1, (to.speed * dt) / left);
     if (there) this.turning = null;
@@ -1375,20 +1396,24 @@ export class VacuumScene {
 
   /** While on, dragging on the floor draws a zone instead of turning the view. */
   setZoneMode(on) {
+    this._dropCorner();
     this.zoneMode = on;
     this.controls.enableRotate = !on;
     this._fingers();
     this.renderer.domElement.style.cursor = on ? 'crosshair' : '';
     if (!on) this.setZones([]);
+    this._drawCursor();
   }
 
   /** While on ('no_go', 'no_mop' or 'wall'), a drag on the floor draws one of those and a tap picks one; null ends it. */
   setRestrictMode(kind) {
+    this.corner = null;
     this.restrictMode = kind;
     this.controls.enableRotate = !kind;
     this._fingers();
     this.renderer.domElement.style.cursor = kind ? 'crosshair' : '';
     this._showDraft(null);
+    this._drawCursor();
   }
 
   /** The restrictions to draw instead of the map's while they are edited (null: the map's again), and the one picked. */
@@ -1405,13 +1430,172 @@ export class VacuumScene {
     this._showDraft(null);
     if (!from || !to) return;
     const tap = down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 6;
-    if (tap) { this.onRestrictTap?.(to.map(Math.round)); return; }
+    if (tap) this.onRestrictTap?.(to.map(Math.round));
+    else this._drawn(from, to);
+  }
+
+  /** What was drawn from one map point to another: a zone to clean, or a restriction; false if it is too small to be one. */
+  _drawn(from, to) {
     if (this.restrictMode === 'wall') {
-      if (Math.hypot(to[0] - from[0], to[1] - from[1]) >= MIN_ZONE) this.onRestriction?.('wall', [...from, ...to].map(Math.round));
-      return;
+      if (Math.hypot(to[0] - from[0], to[1] - from[1]) < MIN_ZONE) return false;
+      this.onRestriction?.('wall', [...from, ...to].map(Math.round));
+      return true;
     }
     const rect = zoneRect(from, to);
-    if (rect[2] - rect[0] >= MIN_ZONE && rect[3] - rect[1] >= MIN_ZONE) this.onRestriction?.(this.restrictMode, rect);
+    if (rect[2] - rect[0] < MIN_ZONE || rect[3] - rect[1] < MIN_ZONE) return false;
+    if (this.restrictMode) this.onRestriction?.(this.restrictMode, rect);
+    else this.onZone?.(rect);
+    return true;
+  }
+
+  // ---------- keyboard ----------
+
+  /** Whether the floor is being drawn on, or a spot picked: the arrows move the cursor, not the map. */
+  get drawing() { return !!(this.zoneMode || this.restrictMode || this.pointMode); }
+
+  /** The map takes the keyboard. */
+  focus() { this.renderer.domElement.focus({ preventScroll: true }); }
+
+  /** The keyboard is on the map, or no longer: the cursor shows only then, and a corner half-way is let go. */
+  _keys(on) {
+    if (!on) this._dropCorner();
+    this.keyed = on;
+    this.renderer.domElement.dataset.keys = String(on);
+    this._drawCursor();
+  }
+
+  /**
+   * A key on the map; whether it was for it. The arrows move the map (with Shift, turn and tilt it) and + and − zoom. While
+   * drawing or picking a spot, the arrows move a cursor over the floor and Enter sets a corner, or the spot, there: twice on
+   * the same place while editing restrictions is a tap on it. Escape lets a corner go.
+   */
+  _key({ key, shiftKey }) {
+    if (key === 'Escape') return this._dropCorner();
+    if (key === '+' || key === '=' || key === '-' || key === '_') {
+      this.zoom(key === '+' || key === '=' ? KEY_ZOOM : 1 / KEY_ZOOM);
+      return true;
+    }
+    const arrow = ARROWS[key];
+    if (this.drawing) {
+      if (!this.keyed) this._keys(true);   // a mouse had it, and the focus is still there
+      if (arrow) this._moveCursor(arrow, shiftKey ? CURSOR_FINE : CURSOR_STEP);
+      else if (key === 'Enter' || key === ' ') this._set();
+      else return false;
+      return true;
+    }
+    if (!arrow) return false;
+    this._still();
+    this.tween = null;
+    this._letGo();
+    if (shiftKey) this._tilt(-arrow[0] * KEY_TURN, arrow[1] * KEY_TURN);
+    else {
+      const off = this.camera.position.clone().sub(this.controls.target);
+      this._shift(this._across(arrow).multiplyScalar(off.length() * KEY_PAN));
+    }
+    this.settling = true;   // where it is left is kept, as when a hand moves it
+    return true;
+  }
+
+  /** The way on the floor that [right, up] on the screen goes. */
+  _across([right, up]) {
+    const off = this.camera.position.clone().sub(this.controls.target), az = Math.atan2(off.x, off.z);
+    return V(right * Math.cos(az) - up * Math.sin(az), 0, -right * Math.sin(az) - up * Math.cos(az));
+  }
+
+  /** The camera moves over the floor `by` that much, not off, away from the house. */
+  _shift(by) {
+    const { target } = this.controls, box = this._bounds().expandByScalar(1), next = target.clone().add(by);
+    if (!box.isEmpty()) by.add(next.clone().clamp(box.min, box.max).sub(next).setY(0));
+    this.camera.position.add(by);
+    target.add(by);
+    this.controls.update();
+    this.dirty = true;
+  }
+
+  /** The cursor goes `step` mm along the map's axis nearest to where the arrow points; the map follows it off the screen. */
+  _moveCursor(arrow, step) {
+    if (!this.cursor) this._centreCursor();
+    if (!this.cursor) return;
+    const [X, Z] = this.xf.point(...this.cursor), right = this._across([1, 0]);
+    const [x, y] = this.xf.toMap(X + right.x, Z + right.z).map((v, i) => v - this.cursor[i]);
+    const [rx, ry] = Math.abs(x) >= Math.abs(y) ? [Math.sign(x), 0] : [0, Math.sign(y)];
+    const [dx, dy] = arrow[0] ? [rx * arrow[0], ry * arrow[0]] : [-ry * arrow[1], rx * arrow[1]];   // up is a quarter turn from right
+    this._putCursor([this.cursor[0] + dx * step, this.cursor[1] + dy * step]);
+    const at = this._spot(this.cursor).project(this.camera);
+    if (!this.tween && Math.max(Math.abs(at.x), Math.abs(at.y)) > 0.85) {
+      const by = this._spot(this.cursor).sub(this.controls.target).setY(0);
+      this._glideTo(this.camera.position.clone().add(by), this.controls.target.clone().add(by));
+    }
+    this.onCursor?.({ at: this.cursor, corner: this.corner });
+  }
+
+  /** The point of the floor at [x, y] (map mm), in the scene. */
+  _spot(at) {
+    const [X, Z] = this.xf.point(...at);
+    return V(X, this.xf.floor, Z);
+  }
+
+  /** The cursor starts in the middle of what shows. */
+  _centreCursor() {
+    if (this.xf && this.map?.grid) this._putCursor(this.xf.toMap(this.controls.target.x, this.controls.target.z));
+  }
+
+  /** The cursor at [x, y], to the nearest 5 cm, on the map; with a corner set, what they draw. */
+  _putCursor(at) {
+    const { left, top, size, width, height } = this.map.grid, ends = [[left, width], [top, height]];
+    this.cursor = at.map((v, i) => Math.min(ends[i][0] + ends[i][1] * size, Math.max(ends[i][0], Math.round(v / 50) * 50)));
+    if (this.corner && this.restrictMode) this._showDraft(this.restrictMode === 'wall' ? [...this.corner, ...this.cursor] : zoneRect(this.corner, this.cursor));
+    else if (this.corner) this.showZone(zoneRect(this.corner, this.cursor));
+    this._drawCursor();
+  }
+
+  /** Enter: the spot is here; or the first corner is, then what goes from it to here. */
+  _set() {
+    if (!this.cursor) this._centreCursor();
+    if (!this.cursor) return;
+    const { cursor, corner } = this;
+    if (this.pointMode) this.onPoint?.(cursor.map(Math.round));
+    else if (!corner) {
+      this.corner = cursor;
+      this._drawCursor();
+      this.onCursor?.({ at: cursor, corner: cursor });
+    } else if (this.restrictMode && corner[0] === cursor[0] && corner[1] === cursor[1]) {
+      this._dropCorner();
+      this.onRestrictTap?.(cursor.map(Math.round));
+    } else {
+      this.corner = null;
+      if (!this._drawn(corner, cursor)) this.corner = corner;   // too small: it goes on from there
+      this._drawCursor();
+    }
+  }
+
+  /** The corner set by keyboard is let go, and what it drew; whether there was one. */
+  _dropCorner() {
+    if (!this.corner) return false;
+    this.corner = null;
+    if (this.restrictMode) this._showDraft(null);
+    else this.showZone(null);
+    this._drawCursor();
+    return true;
+  }
+
+  /** The cursor on the floor, seen through the walls: a cross in a ring, and a dot where the corner was set. */
+  _drawCursor() {
+    clearGroup(this.cursorGroup);
+    this.dirty = true;
+    if (this.keyed && this.drawing && !this.cursor) this._centreCursor();   // which draws it
+    if (!this.keyed || !this.drawing || !this.cursor || !this.theme || this.cursorGroup.children.length) return;
+    const mark = (geometry, at, y) => {
+      const m = new Mesh(geometry, new MeshBasicMaterial({ color: this.theme.fg, transparent: true, depthWrite: false, depthTest: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.copy(this._spot(at)).setY(this.xf.floor + y);
+      m.renderOrder = 12;
+      this.cursorGroup.add(m);
+    };
+    mark(new RingGeometry(0.17, 0.2, 40), this.cursor, LIFT * 3);
+    mark(new PlaneGeometry(0.5, 0.025), this.cursor, LIFT * 3);
+    mark(new PlaneGeometry(0.025, 0.5), this.cursor, LIFT * 3);
+    if (this.corner) mark(new CircleGeometry(0.07, 24), this.corner, LIFT * 3);
   }
 
   /** The zone or wall being drawn, in its kind's colour, or none. */
@@ -1432,6 +1616,7 @@ export class VacuumScene {
     this.pointMode = on;
     this.renderer.domElement.style.cursor = on ? 'crosshair' : '';
     if (!on) this.showPoint(null);
+    this._drawCursor();
   }
 
   /** A target on the floor at [x, y] (map mm), or none. */
@@ -1500,6 +1685,9 @@ export class VacuumScene {
     this.renderer.domElement.removeEventListener('pointerdown', this._onDown);
     this.renderer.domElement.removeEventListener('pointermove', this._onMove);
     this.renderer.domElement.removeEventListener('pointerup', this._onUp);
+    this.renderer.domElement.removeEventListener('focus', this._onFocus);
+    this.renderer.domElement.removeEventListener('blur', this._onBlur);
+    this.renderer.domElement.removeEventListener('keydown', this._onKey);
     this.fingers.dispose();
     this.controls.dispose();
     this.effects.dispose();
@@ -1531,6 +1719,8 @@ export class VacuumScene {
   _frame() {
     const now = performance.now(), since = Math.min(0.25, (now - (this.lastFrame ?? now)) / 1000);
     let moving = this.fingers.step();
+    const calm = this.calm.matches;
+    this.controls.enableDamping = !calm;
     // The next glide starts when the last one ended, not at this frame: on a device drawing few frames, it keeps up.
     while (this.glide && now - this.glide.t0 >= this.glide.dur && this.queue.length) {
       const end = this.glide.t0 + this.glide.dur;
@@ -1584,15 +1774,15 @@ export class VacuumScene {
     const mode = this.map?.path?.at(-1)?.mode ?? 'vacuum', dt = Math.min(0.1, (now - (this.lastFrame ?? now)) / 1000);
     this.lastFrame = now;
     mops.forEach((m) => { m.visible = mode !== 'vacuum'; });
-    if (cleaning) {
+    if (cleaning && !calm) {
       if (mode !== 'mop') brushes.forEach((b, i) => { b.rotation.y += (i ? -1 : 1) * BRUSH_SPIN * dt; });
       if (mode !== 'vacuum') mops.forEach((m, i) => { m.rotation.y += (i ? -1 : 1) * MOP_SPIN * dt; });
     }
     if (cleaning) {
-      const p = (now / 1600) % 1;
+      const p = calm ? 0 : (now / 1600) % 1;
       ring.scale.setScalar(1 + p * 1.6);
       ring.material.opacity = 0.55 * (1 - p);
-      moving = true;
+      moving ||= !calm;
     }
     if (this.effects.frame(now)) moving = true;
     if (this.controls.update()) moving = true;

@@ -42,14 +42,19 @@ export const FURNITURE_HEIGHT = {
 
 export const NEW_HEIGHT = 0.12;   // m: what the lidar newly sees is drawn this tall (it gives the outline, not the height)
 
-/** The obstacle's name in the card's language, with its icon. */
-export function thingLabel(type, lang) {
+/** The obstacle's name in the card's language. */
+export function thingName(type, lang) {
   const o = OBSTACLES[type];
   // One the card has no name for keeps the robot's own (Valetudo's, in English), rather than a bare "Obstacle".
-  if (!o && typeof type === 'string' && type.trim() && !/^[a-z0-9_]+$/.test(type)) return `${OBSTACLES.obstacle.icon} ${type.trim()}`;
-  const { icon, en, [lang]: named } = o ?? OBSTACLES.obstacle;
-  return `${icon} ${named ?? en}`;
+  if (!o && typeof type === 'string' && type.trim() && !/^[a-z0-9_]+$/.test(type)) return type.trim();
+  const { en, [lang]: named } = o ?? OBSTACLES.obstacle;
+  return named ?? en;
 }
+
+export const thingIcon = (type) => (OBSTACLES[type] ?? OBSTACLES.obstacle).icon;
+
+/** Its name with its icon. */
+export const thingLabel = (type, lang) => `${thingIcon(type)} ${thingName(type, lang)}`;
 
 /** A turn for an obstacle, the same every time for the same spot, so they don't all line up. */
 export const turnOf = (x, y) => (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) + 1) % 1 * Math.PI;
