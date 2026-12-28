@@ -105,7 +105,7 @@ const STRINGS = {
     settings: 'Cleaning settings', mode: 'Mode', suction: 'Suction', water: 'Water', repeats: 'Passes',
     nextCleaning: 'The mode changes on the next cleaning', fitMop: 'Fit the mop pads to mop', noSettings: 'This robot has no cleaning settings to change',
     station: 'Dock: empty the bin, wash or dry the mop', stationTitle: 'The dock', empty: 'Empty the dust bin', wash: 'Wash the mop',
-    stopWash: 'Stop washing the mop', dry: 'Dry the mop', stopDry: 'Stop drying the mop', sent: '{action}: sent to the dock',
+    stopWash: 'Stop washing the mop', dry: 'Dry the mop', stopDry: 'Stop drying the mop', sending: '{action}…', sent: '{action}: sent to the dock',
     point: 'Pick a spot: clean around it or send the robot there', pickPoint: 'Tap the floor to pick a spot',
     spotPicked: 'A spot in {room}', spotFloor: 'A spot on the floor', spot: 'Clean around it', goHere: 'Go here',
     theSpot: 'around the spot', going: 'On its way to the spot',
@@ -157,7 +157,7 @@ const STRINGS = {
     settings: 'Ajustes de limpieza', mode: 'Modo', suction: 'Succión', water: 'Agua', repeats: 'Pasadas',
     nextCleaning: 'El modo cambia en la próxima limpieza', fitMop: 'Pon las mopas para fregar', noSettings: 'Este robot no tiene ajustes de limpieza que cambiar',
     station: 'Base: vaciar el depósito, lavar o secar la mopa', stationTitle: 'La base', empty: 'Vaciar el depósito', wash: 'Lavar la mopa',
-    stopWash: 'Parar el lavado de la mopa', dry: 'Secar la mopa', stopDry: 'Parar el secado de la mopa', sent: '{action}: enviado a la base',
+    stopWash: 'Parar el lavado de la mopa', dry: 'Secar la mopa', stopDry: 'Parar el secado de la mopa', sending: '{action}…', sent: '{action}: enviado a la base',
     point: 'Elegir un punto: limpiar alrededor o mandar el robot allí', pickPoint: 'Toca el suelo para elegir un punto',
     spotPicked: 'Un punto en {room}', spotFloor: 'Un punto del suelo', spot: 'Limpiar alrededor', goHere: 'Ir aquí',
     theSpot: 'alrededor del punto', going: 'De camino al punto',
@@ -1297,18 +1297,33 @@ class DreameVacuum3DCard extends HTMLElement {
     const { msg } = this._els, seq = this._seq;
     const action = this._t(button.dataset.label);
     button.disabled = true;
+    msg.dataset.error = 'false';
+    msg.textContent = this._t('sending', { action });   // washing the mop answers once the dock starts, or doesn't
     try {
       await this._hass.callService('button', 'press', {}, { entity_id: button.dataset.stationEntity });
       if (seq !== this._seq) return;   // the panel shows something else now (here, and wherever it asks this)
-      msg.dataset.error = 'false';
       msg.textContent = this._t('sent', { action });
     } catch (err) {
+      const error = await this._why(err);
       if (seq !== this._seq) return;
       msg.dataset.error = 'true';
-      msg.textContent = this._t('commandFailed', { error: err?.message ?? String(err) });
+      msg.textContent = this._t('commandFailed', { error });
     } finally {
       button.disabled = false;
     }
+  }
+
+  /** Why a service failed, in the user's language: Home Assistant sends the text in English, with its key. */
+  async _why(err) {
+    const { translation_domain: domain, translation_key: key, translation_placeholders: values } = err ?? {};
+    if (domain && key) {
+      try {
+        const localize = await this._hass.loadBackendTranslation('exceptions', domain);
+        const text = localize(`component.${domain}.exceptions.${key}.message`, values);
+        if (text) return text;
+      } catch { /* the text it sent, then */ }
+    }
+    return err?.message ?? String(err);
   }
 
   /** The settings sheet alone, from the button in the left column. */

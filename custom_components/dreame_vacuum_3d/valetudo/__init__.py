@@ -19,6 +19,7 @@ from . import assist
 from .ai import ValetudoAI
 from .client import ValetudoAuthError, ValetudoClient, ValetudoError
 from .coordinator import ValetudoCoordinator
+from .dock import ValetudoDock
 from .history import ValetudoHistory
 from .live_map import ValetudoLiveMap
 from .views import ValetudoViews
@@ -41,6 +42,7 @@ class ValetudoRuntimeData:
     history: ValetudoHistory
     ai: ValetudoAI
     views: ValetudoViews
+    dock: ValetudoDock
 
 
 def client_for(hass: HomeAssistant, data: dict[str, Any]) -> ValetudoClient:
@@ -84,7 +86,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     await ai.async_load()
     views = ValetudoViews(hass, entry, coordinator, client, live_map, views_store(hass, entry))
     await views.async_load()
-    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history, ai, views)
+    dock = ValetudoDock(hass, entry, coordinator, client, lambda: live_map.message)
+    entry.runtime_data = ValetudoRuntimeData(client, coordinator, live_map, history, ai, views, dock)
 
     dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
@@ -101,6 +104,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry.async_on_unload(live_map.listen(history.on_map))
     entry.async_on_unload(ai.start())
     entry.async_on_unload(views.start())
+    entry.async_on_unload(dock.start())
     entry.async_on_unload(assist.register(hass, entry.entry_id, entry.title, ai))
 
     async def options_changed(_hass: HomeAssistant, _entry: ConfigEntry) -> None:

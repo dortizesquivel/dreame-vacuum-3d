@@ -749,6 +749,7 @@ async def test_options_camera(hass: HomeAssistant, aioclient_mock: AiohttpClient
     assert entry.options == {
         CONF_CAMERA: True,
         "house_frames": False,
+        "finish_return": False,
         "ai_notify": [],
         "ai_inventory": False,
         "ai_pet_zones": True,

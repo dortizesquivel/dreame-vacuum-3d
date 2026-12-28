@@ -129,8 +129,12 @@ def vmap(*, path: list[float] | None = None, kitchen: str = "Kitchen", active: b
 
 def attributes(status: str = "docked", **extra: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [
-        {"__class": "StatusStateAttribute", "value": status, "flag": "none"},
-        {"__class": "BatteryStateAttribute", "level": 87, "flag": extra.get("battery_flag", "charging")},
+        {"__class": "StatusStateAttribute", "value": status, "flag": extra.get("flag", "none")},
+        {
+            "__class": "BatteryStateAttribute",
+            "level": extra.get("level", 87),
+            "flag": extra.get("battery_flag", "charging"),
+        },
         {"__class": "PresetSelectionStateAttribute", "type": "fan_speed", "value": "medium"},
         {"__class": "PresetSelectionStateAttribute", "type": "water_grade", "value": "low"},
         {"__class": "PresetSelectionStateAttribute", "type": "operation_mode", "value": extra.get("mode", "vacuum")},
