@@ -2,6 +2,10 @@
 
 All notable releases of Dreame Vacuum 3D are listed here. The [Release workflow](.github/workflows/release.yml) prepends each tagged version.
 
+## v0.10.0 - 2026-12-28
+
+- feat(valetudo): end a return the robot leaves open at its dock, and say when the mop isn't washed (#80) (6f56eaa)
+
 ## v0.9.0 - 2026-12-23
 
 - fix(card): one wall and two walls, clearer Spanish, and a README to find things in (#79) (b60b0f7)
