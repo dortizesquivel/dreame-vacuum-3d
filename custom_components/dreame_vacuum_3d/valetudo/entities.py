@@ -29,6 +29,7 @@ from ..const import DOMAIN
 from .client import ValetudoError
 from .convert import line_points, rect_points, to_valetudo
 from .coordinator import ValetudoCoordinator
+from .dock import WASH, ValetudoDock
 from .voice import install as install_voice_pack
 
 CAP = "/robot/capabilities/"
@@ -487,7 +488,7 @@ class ValetudoMopAttached(ValetudoEntity, BinarySensorEntity):
 
 
 class ValetudoDockButton(ValetudoEntity, ButtonEntity):
-    """A one-shot action: empty the dust bin, wash or dry the mop, or play the speaker's test sound."""
+    """A one-shot action: empty the dust bin, dry the mop, stop washing it, or play the speaker's test sound."""
 
     def __init__(self, coordinator: ValetudoCoordinator, key: str, capability: str, body: dict[str, str]) -> None:
         super().__init__(coordinator, ButtonEntityDescription(key=key))
@@ -500,8 +501,20 @@ class ValetudoDockButton(ValetudoEntity, ButtonEntity):
         await self.coordinator.async_request_refresh()
 
 
+class ValetudoWashButton(ValetudoEntity, ButtonEntity):
+    """Wash the mop: closes a pending job first, and fails if the dock doesn't start."""
+
+    def __init__(self, coordinator: ValetudoCoordinator, dock: ValetudoDock) -> None:
+        super().__init__(coordinator, ButtonEntityDescription(key="wash_mop"))
+        self._dock = dock
+
+    @command
+    async def async_press(self) -> None:
+        await self._dock.wash()
+
+
 # Each platform's entities, by platform name; `async_setup_platform` is called from the platform modules.
-def _entities(platform: str, coordinator: ValetudoCoordinator) -> list[Any]:
+def _entities(platform: str, coordinator: ValetudoCoordinator, dock: ValetudoDock) -> list[Any]:
     caps = coordinator.capabilities
     if platform == "vacuum":
         return [ValetudoVacuum(coordinator)]
@@ -535,13 +548,13 @@ def _entities(platform: str, coordinator: ValetudoCoordinator) -> list[Any]:
     if platform == "button":
         buttons = (
             ("empty", "AutoEmptyDockManualTriggerCapability", {"action": "trigger"}),
-            ("wash_mop", "MopDockCleanManualTriggerCapability", {"action": "start"}),
-            ("stop_washing", "MopDockCleanManualTriggerCapability", {"action": "stop"}),
+            ("stop_washing", WASH, {"action": "stop"}),
             ("dry_mop", "MopDockDryManualTriggerCapability", {"action": "start"}),
             ("stop_drying", "MopDockDryManualTriggerCapability", {"action": "stop"}),
             ("test_speaker", "SpeakerTestCapability", {"action": "play_test_sound"}),
         )
-        return [ValetudoDockButton(coordinator, key, cap, body) for key, cap, body in buttons if cap in caps]
+        wash = [ValetudoWashButton(coordinator, dock)] if WASH in caps else []
+        return [*wash, *(ValetudoDockButton(coordinator, key, cap, body) for key, cap, body in buttons if cap in caps)]
     return []
 
 
@@ -549,5 +562,5 @@ async def async_setup_platform(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback, platform: str
 ) -> None:
     """Add a Valetudo entry's entities of one platform."""
-    if entities := _entities(platform, entry.runtime_data.coordinator):
+    if entities := _entities(platform, entry.runtime_data.coordinator, entry.runtime_data.dock):
         async_add_entities(entities)

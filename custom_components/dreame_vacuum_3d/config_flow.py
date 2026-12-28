@@ -50,6 +50,7 @@ from .const import (
     CONF_COEXIST,
     CONF_CONSUMABLE_THRESHOLD,
     CONF_DID,
+    CONF_FINISH_RETURN,
     CONF_HOUSE_FRAMES,
     CONF_NOTIFY,
     COUNTRIES,
@@ -502,13 +503,14 @@ class DreameVacuum3DOptionsFlow(OptionsFlow):
         )
 
     def _valetudo_schema(self, options: Mapping[str, Any]) -> vol.Schema:
-        """The camera, and the AI (docs/AI.md): which AI task, where its messages go, what it does."""
+        """The camera, stuck returns, and the AI (docs/AI.md): its task, where its messages go, what it does."""
         notify = sorted(s for s in self.hass.services.async_services_for_domain("notify") if s != "send_message")
         task = options.get(CONF_AI_TASK)
         return vol.Schema(
             {
                 vol.Required(CONF_CAMERA, default=options.get(CONF_CAMERA, False)): bool,
                 vol.Required(CONF_HOUSE_FRAMES, default=options.get(CONF_HOUSE_FRAMES, False)): bool,
+                vol.Required(CONF_FINISH_RETURN, default=options.get(CONF_FINISH_RETURN, False)): bool,
                 vol.Optional(CONF_AI_TASK, description={"suggested_value": task} if task else None): EntitySelector(
                     EntitySelectorConfig(domain="ai_task")
                 ),

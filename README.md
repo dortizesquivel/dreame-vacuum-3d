@@ -85,6 +85,7 @@ A robot rooted with [Valetudo](https://valetudo.cloud) no longer talks to Xiaomi
     url: https://github.com/dortizesquivel/dreame-voice-pack-es/raw/main/voice_es.tar.gz
     md5: 8c3a8b5b12c2648c20fd91b7aa75d0c7
   ```
+- **A return the robot leaves open.** Some robots reach the dock and charge, but go on returning with their job pending for up to twenty minutes, and until then they don't empty the bin or wash the mop. Turn on **End a return the robot leaves open at its dock** in the options, and after 5 minutes the job is ended and, if the robot was mopping, its mop washed. **Wash mop** ends a job pending at the dock too, so a cleaning that was going to go on after charging doesn't; if the dock doesn't start washing, it says so.
 - **Merge and split rooms with Valetudo**: pick two rooms to merge them, or one to split it along a line you draw.
 - **Cleaning history with Valetudo**: Home Assistant records each cleaning (time, area, rooms and path), so replays and the coverage work without the cloud.
 - **Obstacle photos**: a tap on an obstacle shows the photo the robot took of it. It comes from the robot through Home Assistant and stays at home.
@@ -236,6 +237,7 @@ From the integration's **Configure** button:
 | Coexist | Slower docked polling while another Dreame integration is installed | on |
 | Notification categories | Persistent notifications for cleanup completed, consumables, information, warnings, errors | as configured |
 | Consumable warning threshold | Remaining % that triggers a consumable event/notification | 15 |
+| End a return the robot leaves open at its dock | Valetudo robots: after 5 minutes returning, at the dock already, end the job and wash the mop if it was mopping | off |
 | Live camera in the card, AI task… | Valetudo robots: the camera, and the AI's options ([docs/AI.md](docs/AI.md#turning-it-on)) | off |
 
 Reconfigure the local IP if the robot's address changed. When the cloud session expires, the integration logs in again with the saved password; it asks you to reauthenticate only when Xiaomi wants a captcha or a verification code.

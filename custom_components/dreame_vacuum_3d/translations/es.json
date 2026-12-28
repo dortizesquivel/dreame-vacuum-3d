@@ -115,6 +115,7 @@
         "data": {
           "camera": "Cámara en directo en la tarjeta",
           "house_frames": "Guardar fotos de la cámara para un modelo 3D de la casa (necesita la cámara)",
+          "finish_return": "Cerrar una vuelta que el robot deja abierta en la base",
           "ai_task": "Tarea de IA",
           "ai_notify": "Enviar sus mensajes a",
           "ai_inventory": "Mirar alrededor mientras limpia (necesita la cámara)",
@@ -125,6 +126,7 @@
           "ai_task": "Déjalo vacío para apagar la IA. Las fotos solo van a esta tarea de IA.",
           "ai_notify": "Servicios de notificación, como mobile_app_tu_movil. Sin ninguno, son notificaciones persistentes.",
           "house_frames": "Mientras limpia, un fotograma de la cámara cada pocos segundos, con dónde estaba el robot. El botón ⤓ de la tarjeta los descarga con el plano, para construir con ellos un modelo 3D de la casa (docs/house-model.md). Se quedan en Home Assistant; al desactivarlo se borran.",
+          "finish_return": "Para un robot que llega a la base pero sigue volviendo, con su tarea pendiente. A los 5 minutos, si ya está cargando, se cierra la tarea (también una limpieza que pensara continuar) y, si estaba fregando, se lava la mopa.",
           "ai_inventory": "Un fotograma de la cámara de vez en cuando mientras limpia dice qué hay y dónde, también debajo de los muebles; pregunta a Assist dónde vio algo. Los fotogramas se guardan 30 días.",
           "ai_lead": "Minutos antes de cada programación de Valetudo; 0 para nunca."
         }
@@ -948,6 +950,9 @@
     },
     "valetudo_unsupported": {
       "message": "Valetudo en este robot no ofrece {what}"
+    },
+    "wash_not_started": {
+      "message": "La base no ha empezado a lavar la mopa. Comprueba que el robot está en la base sin nada pendiente, con la mopa puesta y los depósitos de agua en su sitio"
     },
     "voice_pack_source": {
       "message": "Indica un fichero de paquete de voz, o su URL y su MD5"

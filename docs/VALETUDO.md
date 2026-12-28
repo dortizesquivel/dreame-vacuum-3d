@@ -136,6 +136,13 @@ Valetudo's `DuststreamingCapability/stream` is an endless MPEG-TS response with 
 
 **Obstacle photos.** The robot photographs what it avoids, and keeps the photos (Valetudo's `ObstacleImagesCapability`). A tap on an obstacle's tag shows its photo in the drawer. Home Assistant fetches it from the robot when the card asks, at `/api/dreame_vacuum_3d/obstacle_photo/<vacuum>/<obstacle id>`, with the same rights as the live camera (a user who may read the vacuum, the camera on in the robot's options) and keeps no copy; the card asks for a signed path that lasts a minute. Through Xiaomi's cloud they would mean uploading the photos to Xiaomi, so the cloud backend has none.
 
+## Ending a return, and washing the mop
+
+A robot can reach its dock, charge, and still say `returning` with the flag `resumable` for up to twenty minutes. Meanwhile it ignores `MopDockCleanManualTriggerCapability`, and Valetudo answers 200 all the same. `valetudo/dock.py` handles both:
+
+- **With `finish_return` on** (off by default), a return counts as stuck after 5 minutes if the robot is at its dock: the battery's flag is `charging`, or its level has gone up on the way, or it hasn't gone down for 3 minutes and the map has the robot within half a metre of the dock. The count starts again while the dock empties the bin or washes. Then `BasicControlCapability` `stop`; if it isn't docked 15 s later, `home`; twice at most, then a warning in the log until the next cleaning. If it was mopping when it set off, it is given 10 s to wash by itself, the bin is left to empty, and the wash is started.
+- **The wash button**, always: a job pending at the dock is stopped first. If `DockStatusStateAttribute` doesn't say `cleaning` within 20 s, the press fails with `wash_not_started`. A job paused away from the dock is left as it is.
+
 ## Improvements this makes possible
 
 Planned in order; each is its own pull request.
@@ -162,6 +169,7 @@ Planned in order; each is its own pull request.
 
 - `tests/valetudo/test_convert.py`: a small made-up Valetudo map (two rooms, walls, a path, an obstacle, a zone) and its expected card message, the coordinate and angle conversions, rooms only resent on change, `path_tail`.
 - `tests/integration/test_valetudo.py`: the config flow (menu, zeroconf, validation, unique id, wrong password, not Valetudo, not Dreame, reauth, reconfigure, options), setup with a fake Valetudo (`tests/valetudo/fake.py` on Home Assistant's aiohttp mocker), the entities and their states, the commands each service sends, the WebSocket map message, the SSE streams and their reconnects, diagnostics, the camera relay (login and read access required, bytes relayed, errors), and the client (SSE parsing, basic auth, errors).
+- `tests/integration/test_dock.py`: a robot that leaves its return open, one that is only on its way, and the wash button, with a made-up robot that answers each command with a new state.
 - The card: `test/camera.test.js` for the panel's lifecycle (open, on screen, page visible, retries, signing); the Playwright demo opens the panel (the demo has no camera, so it shows why).
 
 No real map goes into the tests: they use made-up houses, like `card/demo/houses/`.

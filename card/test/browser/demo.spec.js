@@ -602,6 +602,38 @@ test('the dock: empty the bin, wash or dry the mop, and stop while it washes or 
   await expect(card.locator('[data-station]')).toBeHidden();
 });
 
+test('the dock: a wash that does not start says so, in the user\'s language', async ({ page }) => {
+  await open(page, '&lang=es');
+  const card = page.locator('dreame-vacuum-3d-card'), msg = card.locator('.panel .msg');
+  await page.evaluate(() => {
+    const { card } = window.demo, hass = card._hass;
+    card.hass = {
+      ...hass,
+      callService: () => new Promise((_, no) => { window.refuse = no; }),
+      loadBackendTranslation: async (kind, domain) => (key) => (key === `component.${domain}.${kind}.wash_not_started.message` ? 'La base no ha empezado' : ''),
+    };
+  });
+  await card.locator('[data-station]').click();
+  const wash = card.locator('.panel .list button').nth(1);
+  /** The robot refuses the wash with this error, and the panel says why. */
+  const refused = async (error, text) => {
+    await wash.click();
+    await expect(msg).toHaveText('Lavar la mopa…');
+    await expect(msg).toHaveAttribute('data-error', 'false');
+    await expect(wash).toBeDisabled();
+    await page.evaluate((e) => window.refuse(e), error);
+    await expect(msg).toHaveText(`El robot no lo aceptó: ${text}`);
+    await expect(msg).toHaveAttribute('data-error', 'true');
+    await expect(wash).toBeEnabled();
+  };
+  const error = { message: 'The dock did not start', translation_domain: 'dreame_vacuum_3d', translation_key: 'wash_not_started' };
+  await refused(error, 'La base no ha empezado');
+  // A text Home Assistant has no translation of, or can't get, stays as it sent it.
+  await refused({ ...error, translation_key: 'other' }, 'The dock did not start');
+  await page.evaluate(() => { const { card } = window.demo; card.hass = { ...card._hass, loadBackendTranslation: undefined }; });
+  await refused(error, 'The dock did not start');
+});
+
 test('several rooms: each tap adds a room or takes it off, and they clean in that order in one task', async ({ page }) => {
   await open(page, '&house=flat');
   const card = page.locator('dreame-vacuum-3d-card');
